@@ -465,6 +465,14 @@ class _AdminDashboardState extends State<AdminDashboard> {
       Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.image)), title: const Text('إرسال الصور'), value: _imagesEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(images: v))),
       Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.video_library)), title: const Text('إرسال الفيديو'), value: _videosEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(videos: v))),
       Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.attach_file)), title: const Text('إرسال الملفات والمستندات'), value: _filesEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(files: v))),
+      Card(child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.flag_outlined)),
+        title: const Text('مراجعة بلاغات الأعضاء'),
+        subtitle: const Text('عرض البلاغات وتحديث حالتها ومتابعتها.'),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => Navigator.push(context, MaterialPageRoute(
+          builder: (_) => _AdminReportsScreen(session: widget.session))),
+      )),
       Card(child: SwitchListTile(
         secondary: const CircleAvatar(child: Icon(Icons.record_voice_over)),
         title: const Text('اضغط وتحدث'),
@@ -475,6 +483,95 @@ class _AdminDashboardState extends State<AdminDashboard> {
         onChanged: _savingPtt ? null : _setPttEnabled,
       )),
     ]),
+  );
+}
+
+class _AdminReportsScreen extends StatefulWidget {
+  const _AdminReportsScreen({required this.session});
+  final AuthSession session;
+  @override
+  State<_AdminReportsScreen> createState() => _AdminReportsScreenState();
+}
+
+class _AdminReportsScreenState extends State<_AdminReportsScreen> {
+  final _api = AuthService();
+  List<dynamic> _reports = [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      final reports = await _api.adminReports(widget.session.token);
+      if (mounted) setState(() { _reports = reports; _loading = false; });
+    } on ApiException catch (e) {
+      if (mounted) setState(() { _error = e.message; _loading = false; });
+    }
+  }
+
+  Future<void> _setStatus(String id, String status) async {
+    try {
+      await _api.updateAdminReportStatus(widget.session.token, id, status);
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  String _reason(String? reason) => switch (reason) {
+    'SPAM' => 'رسائل مزعجة',
+    'HARASSMENT' => 'إساءة أو مضايقة',
+    'INAPPROPRIATE' => 'محتوى غير لائق',
+    'IMPERSONATION' => 'انتحال شخصية',
+    _ => 'سبب آخر',
+  };
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('بلاغات الأعضاء'), actions: [
+      IconButton(onPressed: _load, icon: const Icon(Icons.refresh), tooltip: 'تحديث'),
+    ]),
+    body: _loading ? const Center(child: CircularProgressIndicator())
+      : _error != null ? Center(child: Text(_error!))
+      : _reports.isEmpty ? const Center(child: Text('لا توجد بلاغات حالياً.'))
+      : ListView.builder(
+        padding: const EdgeInsets.all(12),
+        itemCount: _reports.length,
+        itemBuilder: (context, index) {
+          final report = Map<String, dynamic>.from(_reports[index] as Map);
+          final reporter = Map<String, dynamic>.from(report['reporter'] as Map);
+          final target = Map<String, dynamic>.from(report['targetUser'] as Map);
+          final status = report['status'] as String? ?? 'NEW';
+          return Card(child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('ضد: ${target['displayName'] ?? 'عضو'} • المعرف ${target['publicId'] ?? '—'}',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text('المبلّغ: ${reporter['displayName'] ?? 'عضو'}'),
+              Text('السبب: ${_reason(report['reason'] as String?)}'),
+              if ((report['details'] as String? ?? '').isNotEmpty) Text('التفاصيل: ${report['details']}'),
+              if (report['message'] is Map) Text('الرسالة: ${(report['message'] as Map)['content'] ?? ''}'),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(child: Text('الحالة: $status')),
+                DropdownButton<String>(
+                  value: status,
+                  items: const [
+                    DropdownMenuItem(value: 'NEW', child: Text('جديد')),
+                    DropdownMenuItem(value: 'IN_REVIEW', child: Text('قيد المراجعة')),
+                    DropdownMenuItem(value: 'RESOLVED', child: Text('تمت المعالجة')),
+                    DropdownMenuItem(value: 'CLOSED', child: Text('مغلق')),
+                  ],
+                  onChanged: (value) { if (value != null && value != status) _setStatus(report['id'] as String, value); },
+                ),
+              ]),
+            ]),
+          ));
+        },
+      ),
   );
 }
 
