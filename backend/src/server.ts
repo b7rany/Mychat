@@ -936,7 +936,7 @@ app.post('/api/conversations/:id/ptt/request', authenticate, asyncRoute(async (r
   if (state.mode === 'SINGLE_SPEAKER' && state.speakers.length > 0 && hasDirectAccess) {
     return pttError(res, 'PTT_BUSY');
   }
-  const granted = hasDirectAccess && state.speakers.length === 0;
+  const granted = state.mode === 'ALL_AT_ONCE' || (hasDirectAccess && state.speakers.length === 0);
   const request = await prisma.pttRequest.create({
     data: {
       conversationId, userId: req.auth!.userId,
