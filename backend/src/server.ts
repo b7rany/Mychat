@@ -213,6 +213,10 @@ io.on('connection', (socket) => {
         acknowledge?.({ success: false, error: 'NOT_A_MEMBER' });
         return;
       }
+      if (await privateConversationBlocked(conversationId, userId)) {
+        acknowledge?.({ success: false, error: 'USER_BLOCKED' });
+        return;
+      }
       const room = `conversation:${conversationId}`;
       await socket.join(room);
       const user = await prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } });
@@ -234,7 +238,7 @@ io.on('connection', (socket) => {
     const room = `conversation:${conversationId}`;
     if (!socket.rooms.has(room)) return;
     const membership = await activeMembership(conversationId, userId);
-    if (!membership) { await socket.leave(room); return; }
+    if (!membership || await privateConversationBlocked(conversationId, userId)) { await socket.leave(room); return; }
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } });
     socket.to(room).emit('typing:update', { conversationId, userId, displayName: user?.displayName ?? '', typing: true });
   });
@@ -643,6 +647,18 @@ async function isBlockedBetween(userA: string, userB: string): Promise<boolean> 
     select: { id: true }
   });
   return block !== null;
+}
+
+async function privateConversationBlocked(conversationId: string, userId: string): Promise<boolean> {
+  const conversation = await prisma.conversation.findUnique({
+    where: { id: conversationId }, select: { type: true }
+  });
+  if (conversation?.type !== 'PRIVATE') return false;
+  const members = await prisma.conversationMember.findMany({
+    where: { conversationId, leftAt: null }, select: { userId: true }
+  });
+  const other = members.find(member => member.userId !== userId);
+  return other ? isBlockedBetween(userId, other.userId) : false;
 }
 
 async function activeMembership(conversationId: string, userId: string) {
