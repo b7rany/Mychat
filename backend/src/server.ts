@@ -866,6 +866,31 @@ app.post('/api/conversations/:id/messages', authenticate, asyncRoute(async (req,
     data: { conversationId, senderId: req.auth!.userId, content: parsed.data.content },
     include: { sender: { select: { id: true, publicId: true, displayName: true } } }
   });
+  let mentionedUserIds: string[] = [];
+  if (conversation?.type === 'GROUP') {
+    if (/@all\b/i.test(parsed.data.content)) {
+      mentionedUserIds = conversation.members.map(member => member.userId).filter(id => id !== req.auth!.userId);
+    } else {
+      const names = [...parsed.data.content.matchAll(/@\{([^}]{1,80})\}/g)].map(match => match[1].trim().toLowerCase());
+      if (names.length) {
+        const matches = await prisma.conversationMember.findMany({
+          where: { conversationId, leftAt: null, userId: { not: req.auth!.userId }, user: { displayName: { in: names, mode: 'insensitive' } } },
+          select: { userId: true }
+        });
+        mentionedUserIds = [...new Set(matches.map(item => item.userId))];
+      }
+    }
+    if (mentionedUserIds.length) {
+      await prisma.messageMention.createMany({
+        data: mentionedUserIds.map(mentionedUserId => ({ messageId: message.id, mentionedUserId })),
+        skipDuplicates: true
+      });
+      io.to(`conversation:${conversationId}`).emit('mention:new', {
+        conversationId, messageId: message.id, senderId: req.auth!.userId,
+        senderName: message.sender.displayName, mentionedUserIds, content: message.content
+      });
+    }
+  }
   await prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
   io.to(`conversation:${conversationId}`).emit('message:new', message);
   return res.status(201).json({ message });
