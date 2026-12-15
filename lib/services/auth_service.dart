@@ -107,6 +107,9 @@ class AuthService {
         return 'طلب الانضمام قيد المراجعة بالفعل.';
       case 'JOIN_REQUEST_NOT_FOUND':
         return 'طلب الانضمام غير موجود أو تمت معالجته.';
+      case 'PTT_DISABLED': return 'ميزة اضغط وتحدث معطلة حالياً.';
+      case 'PTT_BUSY': return 'الميكروفون مشغول حالياً، انتظر دورك.';
+      case 'PTT_REQUEST_NOT_FOUND': return 'طلب التحدث غير موجود أو تمت معالجته.';
       case 'INVITE_NOT_FOUND':
         return 'رابط الدعوة غير صالح أو تم إلغاؤه.';
       case 'GROUP_NOT_FOUND':
@@ -304,6 +307,37 @@ class AuthService {
   Future<void> setAdminAudioEnabled(String token, bool enabled) async {
     await _authorizedPatch('/api/admin/features', token, {'audioMessagesEnabled': enabled});
   }
+
+
+  Future<Map<String, dynamic>> pttState(String token, String groupId) async =>
+      _authorizedGet('/api/conversations/$groupId/ptt', token);
+
+  Future<Map<String, dynamic>> updatePttSettings(String token, String groupId,
+      {bool? enabled, String? mode, int? durationSeconds}) async =>
+      _authorizedPatch('/api/conversations/$groupId/ptt/settings', token, {
+        if (enabled != null) 'enabled': enabled,
+        if (mode != null) 'mode': mode,
+        if (durationSeconds != null) 'durationSeconds': durationSeconds,
+      });
+
+  Future<Map<String, dynamic>> requestPtt(String token, String groupId) async =>
+      _authorizedPost('/api/conversations/$groupId/ptt/request', token, {});
+
+  Future<void> cancelPttRequest(String token, String groupId) async =>
+      _authorizedDelete('/api/conversations/$groupId/ptt/request', token);
+
+  Future<Map<String, dynamic>> decidePttRequest(String token, String groupId,
+      String requestId, String decision) async =>
+      _authorizedPatch('/api/conversations/$groupId/ptt/requests/$requestId', token, {'decision': decision});
+
+  Future<void> stopPttSpeaker(String token, String groupId, String userId) async =>
+      _authorizedPost('/api/conversations/$groupId/ptt/stop-speaker', token, {'userId': userId});
+
+  Future<void> setPttDirectAccess(String token, String groupId, String userId, bool allowed) async =>
+      _authorizedPatch('/api/conversations/$groupId/ptt/direct-access', token, {'userId': userId, 'allowed': allowed});
+
+  Future<void> setAdminPttEnabled(String token, bool enabled) async =>
+      _authorizedPatch('/api/admin/ptt', token, {'enabled': enabled});
 
   Future<Map<String, dynamic>> groupInvite(String token, String groupId) async =>
       _authorizedGet('/api/conversations/$groupId/invite', token);
