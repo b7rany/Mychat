@@ -92,7 +92,8 @@ class AnnouncementRealtimeService {
 
   void connect({
     required String token,
-    required void Function(Map<String, dynamic>) onAnnouncement,
+    void Function(Map<String, dynamic>)? onAnnouncement,
+    void Function(Map<String, dynamic>)? onMention,
   }) {
     dispose();
     final socket = IO.io(
@@ -104,9 +105,16 @@ class AnnouncementRealtimeService {
           .build(),
     );
     _socket = socket;
-    socket.on('announcement:new', (dynamic raw) {
-      if (raw is Map) onAnnouncement(Map<String, dynamic>.from(raw));
-    });
+    if (onAnnouncement != null) {
+      socket.on('announcement:new', (dynamic raw) {
+        if (raw is Map) onAnnouncement(Map<String, dynamic>.from(raw));
+      });
+    }
+    if (onMention != null) {
+      socket.on('mention:new', (dynamic raw) {
+        if (raw is Map) onMention(Map<String, dynamic>.from(raw));
+      });
+    }
     socket.connect();
   }
 
