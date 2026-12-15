@@ -304,6 +304,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ? (event['displayName'] as String? ?? 'عضو') : null);
       },
       onIncomingCall: _handleIncomingCall,
+      onBroadcastStarted: (_) {
+        unawaited(SystemSound.play(SystemSoundType.alert));
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('بدأ البث الصوتي في المجموعة.')));
+      },
+      onBroadcastEnded: (_) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('انتهى البث الصوتي.')));
+      },
     );
     if (widget.isGroup) { _loadPins(); _loadPolls(); _loadAudioSettings(); }
     _timer = Timer.periodic(const Duration(seconds: 4), (_) => _load(silent: true));
