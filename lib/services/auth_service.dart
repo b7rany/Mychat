@@ -701,6 +701,9 @@ class AuthService {
     await _authorizedPatch('/api/admin/reports/$reportId', token, {'status': status});
   }
 
+  Future<Map<String, dynamic>> adminHealth(String token) async =>
+      _authorizedGet('/api/admin/health', token);
+
   Future<Map<String, dynamic>> adminOverview(String token) async {
     late http.Response response;
     try {
