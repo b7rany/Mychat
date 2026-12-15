@@ -63,7 +63,9 @@ async function evictUserFromConversation(conversationId: string, userId: string)
     const client = io.sockets.sockets.get(socketId);
     if (client?.data.userId === userId) await client.leave(room);
   }
-  io.to(room).emit('presence:changed', { userId, online: false });
+  const stillOnline = [...io.sockets.sockets.values()].some(client =>
+    client.data.userId === userId && client.rooms.has(room));
+  if (!stillOnline) io.to(room).emit('presence:changed', { userId, online: false });
 }
 
 io.on('connection', (socket) => {
@@ -102,7 +104,7 @@ io.on('connection', (socket) => {
     const room = `conversation:${conversationId}`;
     if (socket.rooms.has(room)) socket.to(room).emit('typing:update', { conversationId, userId, typing: false });
   });
-  socket.on('disconnect', () => {
+  socket.on('disconnecting', () => {
     for (const room of socket.rooms) {
       if (!room.startsWith('conversation:')) continue;
       const anotherConnection = [...io.sockets.sockets.values()].some(other =>
