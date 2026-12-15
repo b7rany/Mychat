@@ -48,6 +48,8 @@ model User {
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
+  reportsFiled          UserReport[] @relation("ReportFiledBy")
+  reportsReceived       UserReport[] @relation("ReportAgainstUser")
   blocksMade            UserBlock[] @relation("UserBlocksMade")
   blocksReceived        UserBlock[] @relation("UserBlocksReceived")
   memberships           ConversationMember[]
@@ -93,6 +95,7 @@ model Conversation {
   broadcasts LiveBroadcast[]
   messages    Message[]
   pinnedMessages PinnedMessage[]
+  reports     UserReport[]
   polls       Poll[]
 
   @@index([type, updatedAt])
@@ -138,6 +141,7 @@ model Message {
   sender        User         @relation(fields: [senderId], references: [id], onDelete: Restrict)
   reads         MessageRead[]
   pinnedIn      PinnedMessage[]
+  reports       UserReport[]
 
   @@index([conversationId, createdAt])
   @@index([senderId, createdAt])
@@ -301,4 +305,26 @@ model UserBlock {
 
   @@unique([blockerId, blockedId])
   @@index([blockedId, createdAt])
+}
+
+
+model UserReport {
+  id             String   @id @default(cuid())
+  reporterId     String
+  targetUserId   String
+  conversationId String?
+  messageId      String?
+  reason         String
+  details        String   @default("")
+  status         String   @default("NEW")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  reporter       User     @relation("ReportFiledBy", fields: [reporterId], references: [id], onDelete: Cascade)
+  targetUser     User     @relation("ReportAgainstUser", fields: [targetUserId], references: [id], onDelete: Cascade)
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  message        Message? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([targetUserId, createdAt])
+  @@index([reporterId, createdAt])
 }
