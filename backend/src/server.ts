@@ -2134,10 +2134,16 @@ app.post('/api/conversations/:id/attachments', authenticate, (req, res, next) =>
   }
   const mime = req.file.mimetype;
   const type = mime.startsWith('image/') ? 'IMAGE' : mime.startsWith('video/') ? 'VIDEO' : mime.startsWith('audio/') ? 'AUDIO' : 'FILE';
+  const isAnnouncement = req.body.announcement === 'true';
+  if (isAnnouncement && (type !== 'AUDIO' || conversation?.type !== 'GROUP' || membership.role !== 'OWNER')) {
+    const fs = await import('node:fs/promises');
+    await fs.unlink(req.file.path).catch(() => undefined);
+    return res.status(403).json({ error: 'ANNOUNCEMENT_OWNER_ONLY' });
+  }
   const caption = typeof req.body.caption === 'string' ? req.body.caption.trim().slice(0, 1000) : '';
   const message = await prisma.message.create({
     data: {
-      conversationId, senderId: req.auth!.userId, type,
+      conversationId, senderId: req.auth!.userId, type, isAnnouncement,
       content: caption || req.file.originalname.slice(0, 255),
       mediaPath: req.file.filename, mediaName: path.basename(req.file.originalname).slice(0, 255),
       mediaMimeType: mime, mediaSize: req.file.size
