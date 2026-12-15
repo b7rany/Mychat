@@ -1639,6 +1639,7 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
   final RTCVideoRenderer _screenRenderer = RTCVideoRenderer();
   final TextEditingController _chatController = TextEditingController();
   List<dynamic> _chatMessages = [];
+  List<dynamic> _pinnedMessages = [];
   bool _sendingChat = false;
   Map<String, dynamic>? _state;
   Timer? _timer;
@@ -1684,8 +1685,9 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
     try {
       final value = await _api.broadcastState(widget.session.token, widget.conversationId);
       final messages = await _api.messages(widget.session.token, widget.conversationId);
+      final pins = await _api.pinnedMessages(widget.session.token, widget.conversationId);
       if (!mounted) return;
-      setState(() { _state = value; _chatMessages = messages; _loading = false; _error = null; });
+      setState(() { _state = value; _chatMessages = messages; _pinnedMessages = pins; _loading = false; _error = null; });
       if (value['broadcast'] != null) {
         await _ensureAudioListener();
         if (value['screenSharingEnabled'] == true) await _ensureScreenListener();
@@ -2004,6 +2006,15 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
                 }),
               ],
               const SizedBox(height: 20),
+              if (_pinnedMessages.isNotEmpty) ...[
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.push_pin),
+                    title: const Text('رسالة مثبتة في البث'),
+                    subtitle: Text((_pinnedMessages.first as Map<String, dynamic>)['message']?['content'] as String? ?? ''),
+                  ),
+                ),
+              ],
               const Text('دردشة البث', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
               const SizedBox(height: 8),
               Card(
@@ -2017,9 +2028,29 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
                         itemBuilder: (context, index) {
                           final message = _chatMessages[_chatMessages.length - ( _chatMessages.length > 12 ? 12 : _chatMessages.length) + index] as Map<String, dynamic>;
                           final sender = message['sender'] as Map<String, dynamic>? ?? {};
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Text('${sender['displayName'] ?? 'عضو'}: ${message['content'] ?? ''}'),
+                          final messageId = message['id'] as String;
+                          final pinned = _pinnedMessages.any((raw) =>
+                            (raw as Map<String, dynamic>)['messageId'] == messageId);
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text('${sender['displayName'] ?? 'عضو'}: ${message['content'] ?? ''}'),
+                            trailing: _isOwner ? IconButton(
+                              tooltip: pinned ? 'إزالة التثبيت' : 'تثبيت في نافذة البث',
+                              icon: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined),
+                              onPressed: () async {
+                                try {
+                                  if (pinned) {
+                                    await _api.unpinMessage(widget.session.token, widget.conversationId, messageId);
+                                  } else {
+                                    await _api.pinMessage(widget.session.token, widget.conversationId, messageId);
+                                  }
+                                  await _load(silent: true);
+                                } on ApiException catch (e) {
+                                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+                                }
+                              },
+                            ) : null,
                           );
                         },
                       ),
