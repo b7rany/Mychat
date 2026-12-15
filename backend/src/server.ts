@@ -2265,7 +2265,7 @@ app.patch('/api/admin/messages/:id/retention-exemption', authenticate, asyncRout
 app.delete('/api/admin/retention-exempt-messages', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   if (req.body?.confirm !== true) return res.status(400).json({ error: 'CONFIRMATION_REQUIRED' });
-  const result = await prisma.message.deleteMany({ where: { retentionExempted: true } });
+  const result = await prisma.message.deleteMany({ where: { retentionExempted: true, pinnedIn: { none: {} } } });
   return res.json({ deleted: result.count });
 }));
 
