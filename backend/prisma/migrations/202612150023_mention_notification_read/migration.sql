@@ -1,0 +1,1 @@
+ALTER TABLE "MessageMention" ADD COLUMN "readAt" TIMESTAMP(3);
