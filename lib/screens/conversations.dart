@@ -1265,6 +1265,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         icon: const Icon(Icons.videocam_outlined)),
       if (widget.isGroup) IconButton(tooltip: 'الاستطلاعات', onPressed: _showPolls, icon: const Icon(Icons.poll_outlined)),
       if (widget.isGroup) IconButton(tooltip: 'اضغط وتحدث', onPressed: _showPttPanel, icon: const Icon(Icons.record_voice_over_outlined)),
+      if (widget.isGroup) IconButton(
+        tooltip: 'البث الصوتي ومشاركة الشاشة',
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => GroupBroadcastScreen(
+          session: widget.session, conversationId: widget.conversationId, myRole: widget.myRole))),
+        icon: const Icon(Icons.podcasts)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'إعدادات المجموعة', onPressed: _manageGroupSettings, icon: const Icon(Icons.tune)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'رابط الدعوة', onPressed: _manageInvite, icon: const Icon(Icons.link)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'طلبات الانضمام', onPressed: _showJoinRequests, icon: const Icon(Icons.person_add_alt)),
@@ -1616,4 +1621,337 @@ class _PrivateCallScreenState extends State<PrivateCallScreen> {
         ),
     ]),
   );
+}
+
+class GroupBroadcastScreen extends StatefulWidget {
+  const GroupBroadcastScreen({super.key, required this.session, required this.conversationId, required this.myRole});
+  final AuthSession session;
+  final String conversationId;
+  final String myRole;
+  @override
+  State<GroupBroadcastScreen> createState() => _GroupBroadcastScreenState();
+}
+
+class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
+  final AuthService _api = AuthService();
+  final RealtimeMediaService _audio = RealtimeMediaService();
+  final RealtimeMediaService _screen = RealtimeMediaService();
+  final RTCVideoRenderer _screenRenderer = RTCVideoRenderer();
+  Map<String, dynamic>? _state;
+  Timer? _timer;
+  bool _loading = true;
+  bool _audioJoining = false, _audioJoined = false, _speaking = false;
+  bool _screenJoining = false, _screenJoined = false, _sharingScreen = false;
+  String? _error;
+
+  bool get _isOwner => widget.myRole == 'OWNER';
+  Map<String, dynamic>? get _broadcast => _state?['broadcast'] as Map<String, dynamic>?;
+  bool get _active => _broadcast?['isActive'] == true;
+  List<dynamic> get _requests => _broadcast?['requests'] as List<dynamic>? ?? [];
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_screenRenderer.initialize());
+    _load();
+    _timer = Timer.periodic(const Duration(seconds: 3), (_) => _load(silent: true));
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    try {
+      final value = await _api.broadcastState(widget.session.token, widget.conversationId);
+      if (!mounted) return;
+      setState(() { _state = value; _loading = false; _error = null; });
+      if (value['broadcast'] != null) {
+        await _ensureAudioListener();
+        if (value['screenSharingEnabled'] == true) await _ensureScreenListener();
+      } else {
+        await _stopMedia();
+      }
+    } on ApiException catch (e) {
+      if (mounted && !silent) setState(() { _loading = false; _error = e.message; });
+    }
+  }
+
+  Future<void> _ensureAudioListener() async {
+    if (_audioJoining || _audioJoined || _speaking || !_active) return;
+    _audioJoining = true;
+    try {
+      await _audio.join(
+        token: widget.session.token, conversationId: widget.conversationId,
+        userId: widget.session.userId, mode: 'BROADCAST', speaking: false,
+        onRemoteStream: (_, __) {}, onPeerLeft: (_) {},
+        onError: (message) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message))); },
+      );
+      _audioJoined = true;
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر الانضمام إلى البث: $error')));
+    } finally { _audioJoining = false; }
+  }
+
+  Future<void> _ensureScreenListener() async {
+    if (_screenJoining || _screenJoined || _sharingScreen || !_active ||
+        _state?['screenSharingEnabled'] != true) return;
+    _screenJoining = true;
+    try {
+      await _screen.join(
+        token: widget.session.token, conversationId: widget.conversationId,
+        userId: widget.session.userId, mode: 'SCREEN', speaking: false,
+        onRemoteStream: (_, stream) { if (mounted) { _screenRenderer.srcObject = stream; setState(() {}); } },
+        onPeerLeft: (_) { if (mounted) setState(() => _screenRenderer.srcObject = null); },
+        onError: (message) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message))); },
+      );
+      _screenJoined = true;
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر عرض الشاشة: $error')));
+    } finally { _screenJoining = false; }
+  }
+
+  Future<void> _startBroadcast() async {
+    try {
+      await _api.startBroadcast(widget.session.token, widget.conversationId);
+      if (!mounted) return;
+      await _load();
+      await _startSpeaking();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _endBroadcast() async {
+    try {
+      await _api.endBroadcast(widget.session.token, widget.conversationId);
+      await _stopMedia();
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _requestToSpeak() async {
+    try {
+      await _api.requestBroadcastSpeaker(widget.session.token, widget.conversationId);
+      await _load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إرسال طلب المشاركة إلى مدير المجموعة.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  bool get _mySpeakerGrant => _requests.any((raw) {
+    final item = raw as Map<String, dynamic>;
+    return item['userId'] == widget.session.userId && item['status'] == 'GRANTED';
+  });
+
+  Future<void> _startSpeaking() async {
+    if (_speaking || !_active || (!_isOwner && !_mySpeakerGrant)) return;
+    await _audio.leave();
+    _audioJoined = false;
+    try {
+      await _audio.join(
+        token: widget.session.token, conversationId: widget.conversationId,
+        userId: widget.session.userId, mode: 'BROADCAST', speaking: true,
+        onRemoteStream: (_, __) {}, onPeerLeft: (_) {},
+        onError: (message) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message))); },
+      );
+      _speaking = true;
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تشغيل الميكروفون: $error')));
+      await _ensureAudioListener();
+    }
+  }
+
+  Future<void> _stopSpeaking() async {
+    if (!_speaking) return;
+    _speaking = false;
+    await _audio.leave();
+    _audioJoined = false;
+    await _ensureAudioListener();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _toggleScreenShare() async {
+    if (_sharingScreen) {
+      await _screen.leave();
+      _screenJoined = false;
+      _sharingScreen = false;
+      await _ensureScreenListener();
+      if (mounted) setState(() {});
+      return;
+    }
+    try {
+      await _screen.leave();
+      _screenJoined = false;
+      await _screen.join(
+        token: widget.session.token, conversationId: widget.conversationId,
+        userId: widget.session.userId, mode: 'SCREEN', speaking: true,
+        onRemoteStream: (_, stream) { if (mounted) { _screenRenderer.srcObject = stream; setState(() {}); } },
+        onPeerLeft: (_) {},
+        onError: (message) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message))); },
+      );
+      _sharingScreen = true;
+      _screenJoined = true;
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر بدء مشاركة الشاشة: $error')));
+      await _ensureScreenListener();
+    }
+  }
+
+  Future<void> _decide(String requestId, String decision) async {
+    try {
+      await _api.decideBroadcastSpeaker(widget.session.token, widget.conversationId, requestId, decision);
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _stopSpeaker(String userId) async {
+    try {
+      await _api.stopBroadcastSpeaker(widget.session.token, widget.conversationId, userId);
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _settings() async {
+    bool enabled = _state?['enabled'] == true;
+    bool screen = _state?['screenSharingEnabled'] == true;
+    bool requests = _state?['allowRequests'] == true;
+    final result = await showDialog<List<bool>>(context: context, builder: (ctx) =>
+      StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+        title: const Text('إعدادات البث'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('تفعيل البث الصوتي'),
+            value: enabled, onChanged: (v) => refresh(() => enabled = v)),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('السماح بمشاركة الشاشة'),
+            value: screen, onChanged: (v) => refresh(() => screen = v)),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('السماح بطلب المشاركة بالميكروفون'),
+            value: requests, onChanged: (v) => refresh(() => requests = v)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, [enabled, screen, requests]), child: const Text('حفظ')),
+        ],
+      )));
+    if (result == null) return;
+    try {
+      await _api.updateBroadcastSettings(widget.session.token, widget.conversationId,
+        enabled: result[0], screenSharingEnabled: result[1], allowRequests: result[2]);
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _stopMedia() async {
+    await _audio.leave();
+    await _screen.leave();
+    _audioJoined = false;
+    _screenJoined = false;
+    _speaking = false;
+    _sharingScreen = false;
+    _screenRenderer.srcObject = null;
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    unawaited(_stopMedia());
+    unawaited(_screen.dispose());
+    unawaited(_audio.dispose());
+    unawaited(_screenRenderer.dispose());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pending = _requests.where((raw) => (raw as Map<String, dynamic>)['status'] == 'PENDING').toList();
+    final granted = _requests.where((raw) => (raw as Map<String, dynamic>)['status'] == 'GRANTED').toList();
+    final screenSharerId = _broadcast?['screenSharerId'] as String?;
+    final screenEnabled = _state?['screenSharingEnabled'] == true;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('البث الصوتي المباشر'),
+        actions: [
+          if (_isOwner) IconButton(tooltip: 'إعدادات البث', onPressed: _settings, icon: const Icon(Icons.settings)),
+          IconButton(tooltip: 'تحديث', onPressed: _load, icon: const Icon(Icons.refresh)),
+        ],
+      ),
+      body: _loading
+        ? const Center(child: CircularProgressIndicator())
+        : _error != null
+          ? Center(child: Text(_error!))
+          : ListView(padding: const EdgeInsets.all(16), children: [
+              Card(child: ListTile(
+                leading: CircleAvatar(child: Icon(_active ? Icons.podcasts : Icons.podcasts_outlined)),
+                title: Text(_active ? 'البث مباشر الآن' : 'لا يوجد بث مباشر'),
+                subtitle: Text(_active ? 'يمكنك الاستماع أو طلب المشاركة.' : 'ابدأ بثاً صوتياً للمجموعة.'),
+              )),
+              if (!_active && _isOwner)
+                FilledButton.icon(onPressed: _state?['enabled'] == true ? _startBroadcast : null,
+                  icon: const Icon(Icons.play_arrow), label: const Text('بدء البث الصوتي')),
+              if (_active && _isOwner)
+                FilledButton.icon(onPressed: _endBroadcast, icon: const Icon(Icons.stop), label: const Text('إنهاء البث')),
+              if (_active && !_isOwner && !_mySpeakerGrant && _state?['allowRequests'] == true)
+                OutlinedButton.icon(onPressed: _requestToSpeak, icon: const Icon(Icons.front_hand), label: const Text('طلب المشاركة بالميكروفون')),
+              if (_active && (_isOwner || _mySpeakerGrant))
+                FilledButton.icon(
+                  onPressed: _speaking ? _stopSpeaking : _startSpeaking,
+                  icon: Icon(_speaking ? Icons.mic_off : Icons.mic),
+                  label: Text(_speaking ? 'إيقاف الميكروفون' : 'تشغيل الميكروفون'),
+                ),
+              if (_active && screenEnabled) ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _toggleScreenShare,
+                  icon: Icon(_sharingScreen ? Icons.stop_screen_share : Icons.screen_share),
+                  label: Text(_sharingScreen ? 'إيقاف مشاركة الشاشة' : 'مشاركة شاشة الهاتف'),
+                ),
+                if (screenSharerId != null)
+                  Padding(padding: const EdgeInsets.only(top: 8),
+                    child: Text(screenSharerId == widget.session.userId ? 'أنت تشارك الشاشة الآن.' : 'هناك عضو يشارك شاشته الآن.')),
+                if (_screenRenderer.srcObject != null)
+                  SizedBox(height: 260, child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: RTCVideoView(_screenRenderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain),
+                  )),
+              ],
+              if (_isOwner && pending.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                Text('طلبات المشاركة (${pending.length})', style: const TextStyle(fontWeight: FontWeight.bold)),
+                ...pending.map((raw) {
+                  final item = raw as Map<String, dynamic>;
+                  final user = item['user'] as Map<String, dynamic>? ?? {};
+                  return Card(child: ListTile(
+                    title: Text(user['displayName'] as String? ?? 'عضو'),
+                    subtitle: Text('المعرف: ${user['publicId'] ?? '---'}'),
+                    trailing: Wrap(children: [
+                      IconButton(onPressed: () => _decide(item['id'] as String, 'GRANT'),
+                        icon: const Icon(Icons.check_circle_outline), tooltip: 'منح الميكروفون'),
+                      IconButton(onPressed: () => _decide(item['id'] as String, 'REJECT'),
+                        icon: const Icon(Icons.cancel_outlined), tooltip: 'رفض الطلب'),
+                    ]),
+                  ));
+                }),
+              ],
+              if (_isOwner && granted.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                Text('المشاركون المصرح لهم (${granted.length})', style: const TextStyle(fontWeight: FontWeight.bold)),
+                ...granted.map((raw) {
+                  final item = raw as Map<String, dynamic>;
+                  final user = item['user'] as Map<String, dynamic>? ?? {};
+                  return ListTile(
+                    title: Text(user['displayName'] as String? ?? 'عضو'),
+                    trailing: IconButton(onPressed: () => _stopSpeaker(item['userId'] as String),
+                      icon: const Icon(Icons.mic_off), tooltip: 'سحب الميكروفون'),
+                  );
+                }),
+              ],
+            ]),
+    );
+  }
 }
