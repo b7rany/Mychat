@@ -765,7 +765,8 @@ async function privateConversationBlocked(conversationId: string, userId: string
     where: { conversationId, leftAt: null }, select: { userId: true }
   });
   const other = members.find(member => member.userId !== userId);
-  return other ? isBlockedBetween(userId, other.userId) : false;
+  if (members.length !== 2 || !members.some(member => member.userId === userId) || !other) return true;
+  return isBlockedBetween(userId, other.userId);
 }
 
 async function activeMembership(conversationId: string, userId: string) {
@@ -1491,6 +1492,7 @@ app.get('/api/conversations/:id/media-settings', authenticate, asyncRoute(async 
   const id = String(req.params.id);
   const membership = await activeMembership(id, req.auth!.userId);
   if (!membership) return res.status(403).json({ error: 'NOT_A_MEMBER' });
+  if (await privateConversationBlocked(id, req.auth!.userId)) return res.status(403).json({ error: 'USER_BLOCKED' });
   const [group, global] = await Promise.all([
     prisma.conversation.findUnique({ where: { id }, select: { imagesEnabled: true, videosEnabled: true, filesEnabled: true } }),
     prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } })
@@ -2417,12 +2419,9 @@ app.post('/api/conversations/:id/attachments', authenticate, (req, res, next) =>
     where: { id: conversationId },
     select: { type: true, members: { where: { leftAt: null }, select: { userId: true } } }
   });
-  if (privateConversation?.type === 'PRIVATE') {
-    const other = privateConversation.members.find(item => item.userId !== req.auth!.userId);
-    if (other && await isBlockedBetween(req.auth!.userId, other.userId)) {
-      if (req.file) { const fs = await import('node:fs/promises'); await fs.unlink(req.file.path).catch(() => undefined); }
-      return res.status(403).json({ error: 'USER_BLOCKED' });
-    }
+  if (privateConversation?.type === 'PRIVATE' && await privateConversationBlocked(conversationId, req.auth!.userId)) {
+    if (req.file) { const fs = await import('node:fs/promises'); await fs.unlink(req.file.path).catch(() => undefined); }
+    return res.status(403).json({ error: 'USER_BLOCKED' });
   }
   if (!req.file) return res.status(400).json({ error: 'INVALID_FILE' });
   const mime = req.file.mimetype;
@@ -2442,7 +2441,6 @@ app.post('/api/conversations/:id/attachments', authenticate, (req, res, next) =>
     await fs.unlink(req.file.path).catch(() => undefined);
     return res.status(403).json({ error: 'MEDIA_TYPE_DISABLED' });
   }
-  const mime = req.file.mimetype;
   const type = mime.startsWith('image/') ? 'IMAGE' : mime.startsWith('video/') ? 'VIDEO' : mime.startsWith('audio/') ? 'AUDIO' : 'FILE';
   const isAnnouncement = req.body.announcement === 'true';
   if (isAnnouncement && (type !== 'AUDIO' || conversation?.type !== 'GROUP' || membership.role !== 'OWNER')) {
