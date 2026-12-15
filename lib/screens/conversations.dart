@@ -2747,7 +2747,7 @@ class ProfileSettingsScreen extends StatefulWidget {
 
 class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
   final AuthService _api = AuthService();
-  final _name = TextEditingController(), _bio = TextEditingController();
+  final _name = TextEditingController(), _bio = TextEditingController(), _publicId = TextEditingController();
   final _currentPassword = TextEditingController(), _question = TextEditingController(), _answer = TextEditingController();
   static const _emojis = ['🙂','😀','😎','🤩','😊','😇','🥳','🤓','😴','🤠','🐱','🐼','🦁','🐯','🐸','🦊','🐻','🐨','🐧','🦉','🌟','🌸','🔥','⚽'];
   String _emoji = '🙂';
@@ -2755,7 +2755,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
   @override
   void initState() { super.initState(); _load(); }
   @override
-  void dispose() { _name.dispose(); _bio.dispose(); _currentPassword.dispose(); _question.dispose(); _answer.dispose(); super.dispose(); }
+  void dispose() { _name.dispose(); _bio.dispose(); _publicId.dispose(); _currentPassword.dispose(); _question.dispose(); _answer.dispose(); super.dispose(); }
   Future<void> _load() async {
     try {
       final data = await _api.myProfile(widget.session.token);
@@ -2763,6 +2763,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
       if (!mounted) return;
       setState(() {
         _name.text = user['displayName']?.toString() ?? '';
+        _publicId.text = user['publicId']?.toString() ?? '';
         _bio.text = user['bio']?.toString() ?? '';
         _emoji = user['profileEmoji']?.toString() ?? '🙂';
         _question.text = user['securityQuestion']?.toString() ?? '';
@@ -2773,6 +2774,151 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
+  Future<void> _savePublicId() async {
+    final value = _publicId.text.trim();
+    if (!RegExp(r'^\d{3}
+    if (_name.text.trim().isEmpty || _saving) return;
+    setState(() => _saving = true);
+    try {
+      await _api.updateMyProfile(widget.session.token, displayName: _name.text.trim(), profileEmoji: _emoji, bio: _bio.text.trim());
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ الملف الشخصي.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally { if (mounted) setState(() => _saving = false); }
+  }
+  Future<void> _changePassword() async {
+    final current = TextEditingController(), next = TextEditingController(), confirm = TextEditingController();
+    final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('تغيير كلمة المرور'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: current, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
+        const SizedBox(height: 10),
+        TextField(controller: next, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة')),
+        const SizedBox(height: 10),
+        TextField(controller: confirm, obscureText: true, decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور الجديدة')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تغيير')),
+      ],
+    ));
+    if (accepted == true) {
+      if (next.text.length < 10 || next.text != confirm.text) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تأكد من تطابق كلمتي المرور وأن تكون الجديدة 10 أحرف على الأقل.')));
+      } else {
+        try {
+          await _api.changePassword(token: widget.session.token, currentPassword: current.text, newPassword: next.text);
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تغيير كلمة المرور بنجاح.')));
+        } on ApiException catch (e) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        }
+      }
+    }
+    current.dispose(); next.dispose(); confirm.dispose();
+  }
+
+  Future<void> _deleteAccount() async {
+    final password = TextEditingController();
+    final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('حذف الحساب نهائياً'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('سيتم حذف الحساب نهائياً. أدخل كلمة المرور للتأكيد. لا يمكن التراجع عن العملية.'),
+        const SizedBox(height: 10),
+        TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error), child: const Text('حذف الحساب')),
+      ],
+    ));
+    if (accepted == true && password.text.isNotEmpty) {
+      try {
+        await _api.deleteMyAccount(token: widget.session.token, password: password.text);
+        if (mounted) {
+          onAccountDeleted();
+          Navigator.of(context).popUntil((route) => route.isFirst);
+        }
+      } on ApiException catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+    password.dispose();
+  }
+
+  Future<void> _saveSecurity() async {
+    if (_currentPassword.text.isEmpty || _question.text.trim().length < 5 || _answer.text.trim().length < 2 || _saving) return;
+    setState(() => _saving = true);
+    try {
+      await _api.updateSecurityQuestion(token: widget.session.token, currentPassword: _currentPassword.text, question: _question.text.trim(), answer: _answer.text.trim());
+      _currentPassword.clear(); _answer.clear();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث سؤال الأمان وإجابته بأمان.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally { if (mounted) setState(() => _saving = false); }
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('الملف الشخصي والأمان')),
+    body: _loading ? const Center(child: CircularProgressIndicator()) : ListView(padding: const EdgeInsets.all(18), children: [
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
+        CircleAvatar(radius: 34, child: Text(_emoji, style: const TextStyle(fontSize: 34))),
+        const SizedBox(height: 12),
+        const Align(alignment: Alignment.centerRight, child: Text('اختر صورة رمزية')),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: _emojis.map((e) => ChoiceChip(label: Text(e, style: const TextStyle(fontSize: 22)), selected: _emoji == e, onSelected: (_) => setState(() => _emoji = e))).toList()),
+        const SizedBox(height: 14),
+        TextField(controller: _name, maxLength: 40, decoration: const InputDecoration(labelText: 'اسم العرض')),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(child: TextField(controller: _publicId, maxLength: 3, keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'المعرف الرقمي (3 أرقام)'))),
+          const SizedBox(width: 8),
+          IconButton.filled(onPressed: _savePublicId, tooltip: 'حفظ المعرف', icon: const Icon(Icons.save_outlined)),
+        ]),
+        const SizedBox(height: 10),
+        TextField(controller: _bio, maxLength: 160, maxLines: 3, decoration: const InputDecoration(labelText: 'الوصف')),
+        const SizedBox(height: 10),
+        SizedBox(width: double.infinity, child: FilledButton(onPressed: _saving ? null : _saveProfile, child: const Text('حفظ الملف الشخصي'))),
+      ]))),
+      Card(child: ListTile(
+        leading: const Icon(Icons.password),
+        title: const Text('تغيير كلمة المرور'),
+        subtitle: const Text('تحديث كلمة مرور الحساب والتحقق منها.'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: _changePassword,
+      )),
+      Card(child: ListTile(
+        leading: Icon(Icons.delete_forever, color: Theme.of(context).colorScheme.error),
+        title: Text('حذف الحساب نهائياً', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        subtitle: const Text('يتطلب تأكيد كلمة المرور.'),
+        onTap: _deleteAccount,
+      )),
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('تغيير سؤال الأمان', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        TextField(controller: _currentPassword, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
+        const SizedBox(height: 10),
+        TextField(controller: _question, maxLength: 200, decoration: const InputDecoration(labelText: 'سؤال الأمان الجديد')),
+        const SizedBox(height: 10),
+        TextField(controller: _answer, obscureText: true, maxLength: 200, decoration: const InputDecoration(labelText: 'إجابة الأمان الجديدة')),
+        const SizedBox(height: 10),
+        FilledButton(onPressed: _saving ? null : _saveSecurity, child: const Text('تحديث سؤال الأمان')),
+      ]))),
+    ]),
+  );
+}
+).hasMatch(value)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('المعرف يجب أن يتكون من ثلاثة أرقام.')));
+      return;
+    }
+    try {
+      await _api.updateMyPublicId(widget.session.token, value);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث المعرف الرقمي.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _saveProfile() async {
     if (_name.text.trim().isEmpty || _saving) return;
     setState(() => _saving = true);
