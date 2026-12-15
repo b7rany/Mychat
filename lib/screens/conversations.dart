@@ -184,6 +184,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     appBar: AppBar(
       title: const Text('استراحتي'),
       actions: [
+        IconButton(tooltip: 'ملفي الشخصي والأمان', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileSettingsScreen(session: widget.session))), icon: const Icon(Icons.account_circle_outlined)),
         IconButton(tooltip: 'محادثة خاصة', onPressed: _newPrivate, icon: const Icon(Icons.person_add_alt_1)),
         IconButton(tooltip: 'الانضمام برمز دعوة', onPressed: _joinByInviteCode, icon: const Icon(Icons.vpn_key_outlined)),
         IconButton(tooltip: 'المجموعات العامة', onPressed: _browsePublicGroups, icon: const Icon(Icons.public)),
@@ -2110,4 +2111,93 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
             ]),
     );
   }
+}
+
+
+class ProfileSettingsScreen extends StatefulWidget {
+  const ProfileSettingsScreen({super.key, required this.session});
+  final AuthSession session;
+  @override
+  State<ProfileSettingsScreen> createState() => _ProfileSettingsScreenState();
+}
+
+class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
+  final AuthService _api = AuthService();
+  final _name = TextEditingController(), _bio = TextEditingController();
+  final _currentPassword = TextEditingController(), _question = TextEditingController(), _answer = TextEditingController();
+  static const _emojis = ['🙂','😀','😎','🤩','😊','😇','🥳','🤓','😴','🤠','🐱','🐼','🦁','🐯','🐸','🦊','🐻','🐨','🐧','🦉','🌟','🌸','🔥','⚽'];
+  String _emoji = '🙂';
+  bool _loading = true, _saving = false;
+  @override
+  void initState() { super.initState(); _load(); }
+  @override
+  void dispose() { _name.dispose(); _bio.dispose(); _currentPassword.dispose(); _question.dispose(); _answer.dispose(); super.dispose(); }
+  Future<void> _load() async {
+    try {
+      final data = await _api.myProfile(widget.session.token);
+      final user = data['user'] as Map<String, dynamic>;
+      if (!mounted) return;
+      setState(() {
+        _name.text = user['displayName']?.toString() ?? '';
+        _bio.text = user['bio']?.toString() ?? '';
+        _emoji = user['profileEmoji']?.toString() ?? '🙂';
+        _question.text = user['securityQuestion']?.toString() ?? '';
+        _loading = false;
+      });
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _loading = false);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+  Future<void> _saveProfile() async {
+    if (_name.text.trim().isEmpty || _saving) return;
+    setState(() => _saving = true);
+    try {
+      await _api.updateMyProfile(widget.session.token, displayName: _name.text.trim(), profileEmoji: _emoji, bio: _bio.text.trim());
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ الملف الشخصي.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally { if (mounted) setState(() => _saving = false); }
+  }
+  Future<void> _saveSecurity() async {
+    if (_currentPassword.text.isEmpty || _question.text.trim().length < 5 || _answer.text.trim().length < 2 || _saving) return;
+    setState(() => _saving = true);
+    try {
+      await _api.updateSecurityQuestion(token: widget.session.token, currentPassword: _currentPassword.text, question: _question.text.trim(), answer: _answer.text.trim());
+      _currentPassword.clear(); _answer.clear();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث سؤال الأمان وإجابته بأمان.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally { if (mounted) setState(() => _saving = false); }
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('الملف الشخصي والأمان')),
+    body: _loading ? const Center(child: CircularProgressIndicator()) : ListView(padding: const EdgeInsets.all(18), children: [
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
+        CircleAvatar(radius: 34, child: Text(_emoji, style: const TextStyle(fontSize: 34))),
+        const SizedBox(height: 12),
+        const Align(alignment: Alignment.centerRight, child: Text('اختر صورة رمزية')),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: _emojis.map((e) => ChoiceChip(label: Text(e, style: const TextStyle(fontSize: 22)), selected: _emoji == e, onSelected: (_) => setState(() => _emoji = e))).toList()),
+        const SizedBox(height: 14),
+        TextField(controller: _name, maxLength: 40, decoration: const InputDecoration(labelText: 'اسم العرض')),
+        const SizedBox(height: 10),
+        TextField(controller: _bio, maxLength: 160, maxLines: 3, decoration: const InputDecoration(labelText: 'الوصف')),
+        const SizedBox(height: 10),
+        SizedBox(width: double.infinity, child: FilledButton(onPressed: _saving ? null : _saveProfile, child: const Text('حفظ الملف الشخصي'))),
+      ]))),
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('تغيير سؤال الأمان', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        TextField(controller: _currentPassword, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
+        const SizedBox(height: 10),
+        TextField(controller: _question, maxLength: 200, decoration: const InputDecoration(labelText: 'سؤال الأمان الجديد')),
+        const SizedBox(height: 10),
+        TextField(controller: _answer, obscureText: true, maxLength: 200, decoration: const InputDecoration(labelText: 'إجابة الأمان الجديدة')),
+        const SizedBox(height: 10),
+        FilledButton(onPressed: _saving ? null : _saveSecurity, child: const Text('تحديث سؤال الأمان')),
+      ]))),
+    ]),
+  );
 }
