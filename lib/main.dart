@@ -114,7 +114,7 @@ class HomeScreen extends StatelessWidget {
                     color: color.primaryContainer,
                     borderRadius: BorderRadius.circular(28),
                   ),
-                  child: Icon(Icons.forum_rounded, size: 48, color: color.primary),
+                  child: Icon(Icons.forum_rounded, size: 48, color: color.primary, semanticLabel: title),
                 ),
               ),
               const SizedBox(height: 22),
