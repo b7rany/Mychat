@@ -98,6 +98,11 @@ class RealtimeMediaService {
       await _closePeer(peerId);
       onPeerLeft(peerId);
     });
+    socket.on('rtc:force-stop', (dynamic raw) async {
+      if (raw is! Map || raw['userId']?.toString() != _userId) return;
+      await setMicrophoneEnabled(false);
+      onError('PTT_FORCE_STOP');
+    });
     socket.on('rtc:signal', (dynamic raw) async {
       if (raw is! Map || _disposed) return;
       final from = raw['fromUserId']?.toString();
