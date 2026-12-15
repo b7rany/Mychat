@@ -583,6 +583,159 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
+
+  Future<void> _showPttPanel() async {
+    Map<String, dynamic>? state;
+    bool busy = true;
+    Future<void> refreshState(StateSetter refresh) async {
+      try {
+        final value = await _api.pttState(widget.session.token, widget.conversationId);
+        if (mounted) refresh(() { state = value; busy = false; });
+      } on ApiException catch (e) {
+        if (mounted) {
+          refresh(() => busy = false);
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        }
+      }
+    }
+    await showModalBottomSheet<void>(
+      context: context, isScrollControlled: true, showDragHandle: true,
+      builder: (sheet) => StatefulBuilder(builder: (sheet, refresh) {
+        Future<void> load() => refreshState(refresh);
+        Future<void> requestMic() async {
+          try {
+            await _api.requestPtt(widget.session.token, widget.conversationId);
+            await load();
+          } on ApiException catch (e) {
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+          }
+        }
+        Future<void> cancelMic() async {
+          try {
+            await _api.cancelPttRequest(widget.session.token, widget.conversationId);
+            await load();
+          } on ApiException catch (e) {
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+          }
+        }
+        Future<void> decide(String requestId, String decision) async {
+          try {
+            await _api.decidePttRequest(widget.session.token, widget.conversationId, requestId, decision);
+            await load();
+          } on ApiException catch (e) {
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+          }
+        }
+        Future<void> stop(String userId) async {
+          try {
+            await _api.stopPttSpeaker(widget.session.token, widget.conversationId, userId);
+            await load();
+          } on ApiException catch (e) {
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+          }
+        }
+        Future<void> settings() async {
+          if (state == null) return;
+          bool enabled = state!['groupEnabled'] == true;
+          String mode = state!['mode'] as String? ?? 'SINGLE_SPEAKER';
+          int duration = state!['durationSeconds'] as int? ?? 30;
+          final result = await showDialog<Map<String, dynamic>>(context: context, builder: (ctx) =>
+            StatefulBuilder(builder: (ctx, refreshDialog) => AlertDialog(
+              title: const Text('إعدادات اضغط وتحدث'),
+              content: Column(mainAxisSize: MainAxisSize.min, children: [
+                SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('تفعيل الميزة'),
+                  value: enabled, onChanged: (v) => refreshDialog(() => enabled = v)),
+                RadioListTile<String>(contentPadding: EdgeInsets.zero, title: const Text('متحدث واحد فقط'),
+                  value: 'SINGLE_SPEAKER', groupValue: mode, onChanged: (v) => refreshDialog(() => mode = v!)),
+                RadioListTile<String>(contentPadding: EdgeInsets.zero, title: const Text('التحدث للجميع'),
+                  value: 'ALL_AT_ONCE', groupValue: mode, onChanged: (v) => refreshDialog(() => mode = v!)),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<int>(
+                  value: duration, decoration: const InputDecoration(labelText: 'مدة الميكروفون'),
+                  items: const [15, 30, 60, 120].map((v) => DropdownMenuItem(value: v, child: Text('$v ثانية'))).toList(),
+                  onChanged: (v) => refreshDialog(() => duration = v ?? 30),
+                ),
+              ]),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+                FilledButton(onPressed: () => Navigator.pop(ctx, {'enabled': enabled, 'mode': mode, 'duration': duration}),
+                  child: const Text('حفظ')),
+              ],
+            )));
+          if (result == null) return;
+          try {
+            await _api.updatePttSettings(widget.session.token, widget.conversationId,
+              enabled: result['enabled'] as bool, mode: result['mode'] as String,
+              durationSeconds: result['duration'] as int);
+            await load();
+          } on ApiException catch (e) {
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+          }
+        }
+        if (state == null && busy) { unawaited(load()); }
+        final speakers = state?['speakers'] as List<dynamic>? ?? [];
+        final queue = state?['queue'] as List<dynamic>? ?? [];
+        final enabled = state?['enabled'] == true;
+        final ownPending = queue.any((v) => (v as Map<String, dynamic>)['userId'] == widget.session.userId);
+        final ownSpeaking = speakers.any((v) => (v as Map<String, dynamic>)['userId'] == widget.session.userId);
+        final isOwner = widget.myRole == 'OWNER';
+        return SafeArea(child: SizedBox(
+          height: MediaQuery.sizeOf(sheet).height * .72,
+          child: busy && state == null ? const Center(child: CircularProgressIndicator()) :
+          ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+            Row(children: [
+              const Expanded(child: Text('اضغط وتحدث', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+              IconButton(onPressed: load, icon: const Icon(Icons.refresh)),
+              if (isOwner) IconButton(onPressed: settings, icon: const Icon(Icons.settings_outlined)),
+            ]),
+            Text(!enabled ? 'الميزة معطلة من مدير التطبيق أو إعداد المجموعة.' :
+              'النمط: ${state?['mode'] == 'ALL_AT_ONCE' ? 'التحدث للجميع' : 'متحدث واحد'} • المدة: ${state?['durationSeconds'] ?? 30} ثانية'),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: !enabled ? null : (ownPending || ownSpeaking ? cancelMic : requestMic),
+              icon: Icon(ownSpeaking ? Icons.mic : ownPending ? Icons.hourglass_top : Icons.record_voice_over),
+              label: Text(ownSpeaking ? 'إيقاف الميكروفون' : ownPending ? 'إلغاء طلب التحدث' : 'طلب الميكروفون'),
+            ),
+            const SizedBox(height: 16),
+            Text('المتحدثون الآن (${speakers.length})', style: const TextStyle(fontWeight: FontWeight.bold)),
+            if (speakers.isEmpty) const ListTile(title: Text('لا يوجد متحدثون حالياً.')),
+            ...speakers.map((raw) {
+              final speaker = raw as Map<String, dynamic>;
+              final user = speaker['user'] as Map<String, dynamic>? ?? {};
+              return ListTile(
+                leading: const CircleAvatar(child: Icon(Icons.mic)),
+                title: Text(user['displayName'] as String? ?? 'عضو'),
+                subtitle: Text('ينتهي: ${speaker['expiresAt'] ?? ''}'),
+                trailing: isOwner ? IconButton(tooltip: 'سحب الميكروفون',
+                  onPressed: () => stop(speaker['userId'] as String), icon: const Icon(Icons.mic_off)) : null,
+              );
+            }),
+            const Divider(),
+            Text('قائمة الانتظار (${queue.length})', style: const TextStyle(fontWeight: FontWeight.bold)),
+            if (queue.isEmpty) const ListTile(title: Text('لا توجد طلبات انتظار.')),
+            ...queue.map((raw) {
+              final item = raw as Map<String, dynamic>;
+              final user = item['user'] as Map<String, dynamic>? ?? {};
+              return ListTile(
+                leading: const CircleAvatar(child: Icon(Icons.front_hand_outlined)),
+                title: Text(user['displayName'] as String? ?? 'عضو'),
+                subtitle: Text('المعرف: ${user['publicId'] ?? '---'}'),
+                trailing: isOwner ? Wrap(spacing: 0, children: [
+                  IconButton(tooltip: 'منح الميكروفون', onPressed: () => decide(item['id'] as String, 'GRANT'),
+                    icon: const Icon(Icons.check_circle_outline)),
+                  IconButton(tooltip: 'رفض الطلب', onPressed: () => decide(item['id'] as String, 'REJECT'),
+                    icon: const Icon(Icons.cancel_outlined)),
+                ]) : null,
+              );
+            }),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(onPressed: load, icon: const Icon(Icons.sync), label: const Text('تحديث الحالة')),
+          ]),
+        ));
+      }),
+    );
+  }
+
   Future<void> _showJoinRequests() async {
     try {
       final requests = await _api.groupJoinRequests(widget.session.token, widget.conversationId);
@@ -833,6 +986,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         onPressed: _toggleGroupAudio,
         icon: Icon(_groupAudioEnabled ? Icons.mic : Icons.mic_off)),
       if (widget.isGroup) IconButton(tooltip: 'الاستطلاعات', onPressed: _showPolls, icon: const Icon(Icons.poll_outlined)),
+      if (widget.isGroup) IconButton(tooltip: 'اضغط وتحدث', onPressed: _showPttPanel, icon: const Icon(Icons.record_voice_over_outlined)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'رابط الدعوة', onPressed: _manageInvite, icon: const Icon(Icons.link)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'طلبات الانضمام', onPressed: _showJoinRequests, icon: const Icon(Icons.person_add_alt)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'إنشاء استطلاع', onPressed: _createPoll, icon: const Icon(Icons.add_chart)),
