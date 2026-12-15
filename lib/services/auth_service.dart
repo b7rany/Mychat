@@ -717,6 +717,16 @@ class AuthService {
     await _authorizedPatch('/api/admin/reports/$reportId', token, {'status': status});
   }
 
+  Future<List<dynamic>> adminBackups(String token) async =>
+      (await _authorizedGet('/api/admin/backups', token))['backups'] as List<dynamic>;
+
+  Future<Map<String, dynamic>> createAdminBackup(String token) async =>
+      (await _authorizedPost('/api/admin/backups', token, {}))['backup'] as Map<String, dynamic>;
+
+  Future<void> restoreAdminBackup(String token, String filename) async {
+    await _authorizedPost('/api/admin/backups/${Uri.encodeComponent(filename)}/restore', token, {'confirm': true});
+  }
+
   Future<Map<String, dynamic>> adminHealth(String token) async =>
       _authorizedGet('/api/admin/health', token);
 
