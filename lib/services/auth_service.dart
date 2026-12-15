@@ -643,6 +643,10 @@ class AuthService {
     await _authorizedPost('/api/conversations/$conversationId/leave', token, {});
   }
 
+  Future<void> adminModerateUser(String token, String userId, String action, {String note = ''}) async {
+    await _authorizedPatch('/api/admin/users/$userId/action', token, {'action': action, 'note': note});
+  }
+
   Future<List<dynamic>> adminReports(String token, {String? status}) async {
     final query = status == null ? '' : '?status=${Uri.encodeQueryComponent(status)}';
     return (await _authorizedGet('/api/admin/reports$query', token))['reports'] as List<dynamic>;
