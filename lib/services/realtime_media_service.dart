@@ -17,11 +17,9 @@ class RealtimeMediaService {
   bool _joined = false;
   bool _disposed = false;
 
-  final List<Map<String, dynamic>> iceServers;
-
-  RealtimeMediaService({this.iceServers = const [
-    {'urls': 'stun:stun.l.google.com:19302'},
-  ]});
+  List<Map<String, dynamic>> iceServers = const [
+    {'urls': ['stun:stun.l.google.com:19302']},
+  ];
 
   MediaStream? get localStream => _localStream;
   Map<String, MediaStream> get remoteStreams => Map.unmodifiable(_remoteStreams);
@@ -42,6 +40,15 @@ class RealtimeMediaService {
     _conversationId = conversationId;
     _mode = mode;
     _userId = userId;
+    try {
+      final config = await AuthService().rtcIceServers(token);
+      final values = config['iceServers'] as List<dynamic>? ?? [];
+      if (values.isNotEmpty) {
+        iceServers = values.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+      }
+    } catch (_) {
+      // STUN fallback remains available; TURN is recommended for production.
+    }
 
     final wantsVideo = mode == 'CALL_VIDEO';
     final receiveOnly = !speaking && (mode == 'PTT' || mode == 'BROADCAST' || mode == 'SCREEN');
