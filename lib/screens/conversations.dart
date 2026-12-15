@@ -15,6 +15,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
   List<dynamic> _items = [];
   bool _loading = true;
   String? _error;
+  List<dynamic> _pins = [];
 
   @override
   void initState() { super.initState(); _load(); }
@@ -71,7 +72,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       final id = await _api.createGroup(widget.session.token, result[0], result[1]);
       if (!mounted) return;
       await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(
-        session: widget.session, conversationId: id, title: result[0], isGroup: true)));
+        session: widget.session, conversationId: id, title: result[0], isGroup: true, myRole: 'OWNER', canPin: true)));
       _load();
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
@@ -125,7 +126,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                       maxLines: 1, overflow: TextOverflow.ellipsis),
                     trailing: Text('${item['memberCount'] ?? 2}'),
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(
-                      session: widget.session, conversationId: item['id'] as String, title: title.isEmpty ? 'محادثة' : title, isGroup: group))).then((_) => _load()),
+                      session: widget.session, conversationId: item['id'] as String, title: title.isEmpty ? 'محادثة' : title, isGroup: group, myRole: item['role'] as String? ?? 'MEMBER', canPin: item['canPin'] == true || item['role'] == 'OWNER')).then((_) => _load()),
                   );
                 },
               ),
@@ -134,11 +135,13 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
 }
 
 class ChatRoomScreen extends StatefulWidget {
-  const ChatRoomScreen({super.key, required this.session, required this.conversationId, required this.title, this.isGroup = false});
+  const ChatRoomScreen({super.key, required this.session, required this.conversationId, required this.title, this.isGroup = false, this.myRole = 'MEMBER', this.canPin = false});
   final AuthSession session;
   final String conversationId;
   final String title;
   final bool isGroup;
+  final String myRole;
+  final bool canPin;
   @override
   State<ChatRoomScreen> createState() => _ChatRoomScreenState();
 }
@@ -156,6 +159,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void initState() {
     super.initState();
     _load();
+    if (widget.isGroup) _loadPins();
     _timer = Timer.periodic(const Duration(seconds: 4), (_) => _load(silent: true));
   }
 
@@ -180,6 +184,76 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       }
     } on ApiException catch (e) {
       if (mounted && !silent) setState(() => _error = e.message);
+    }
+  }
+
+  Future<void> _loadPins() async {
+    try {
+      final pins = await _api.pinnedMessages(widget.session.token, widget.conversationId);
+      if (mounted) setState(() => _pins = pins);
+    } on ApiException catch (_) {}
+  }
+
+  Future<void> _showPins() async {
+    await _loadPins();
+    if (!mounted) return;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(ctx).height * .55,
+          child: _pins.isEmpty
+            ? const Center(child: Text('لا توجد رسائل مثبتة.'))
+            : ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  const Text('الرسائل المثبتة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 12),
+                  ..._pins.map((pin) {
+                    final message = pin['message'] as Map<String, dynamic>;
+                    final sender = message['sender'] as Map<String, dynamic>;
+                    return ListTile(
+                      leading: const Icon(Icons.push_pin_outlined),
+                      title: Text(message['content'] as String? ?? ''),
+                      subtitle: Text('بواسطة ${sender['displayName'] ?? 'عضو'}'),
+                      trailing: widget.canPin ? IconButton(
+                        icon: const Icon(Icons.push_pin),
+                        onPressed: () async {
+                          await _api.unpinMessage(widget.session.token, widget.conversationId, message['id'] as String);
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          await _loadPins();
+                        },
+                      ) : null,
+                    );
+                  }),
+                ],
+              ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _manageMembers() async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => GroupMembersScreen(
+      session: widget.session, conversationId: widget.conversationId, myRole: widget.myRole)));
+  }
+
+  Future<void> _togglePin(Map<String, dynamic> message) async {
+    if (!widget.canPin) return;
+    final id = message['id'] as String;
+    final alreadyPinned = _pins.any((pin) => (pin as Map<String, dynamic>)['messageId'] == id);
+    try {
+      if (alreadyPinned) {
+        await _api.unpinMessage(widget.session.token, widget.conversationId, id);
+      } else {
+        await _api.pinMessage(widget.session.token, widget.conversationId, id);
+      }
+      await _loadPins();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(alreadyPinned ? 'تم إلغاء تثبيت الرسالة.' : 'تم تثبيت الرسالة.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 
@@ -223,7 +297,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.title), actions: [
-      if (widget.isGroup) IconButton(tooltip: 'إضافة عضو', onPressed: _addMember, icon: const Icon(Icons.person_add_alt_1)),
+      if (widget.isGroup) IconButton(tooltip: 'الرسائل المثبتة', onPressed: _showPins, icon: const Icon(Icons.push_pin_outlined)),
+      if (widget.isGroup) IconButton(tooltip: 'أعضاء المجموعة', onPressed: _manageMembers, icon: const Icon(Icons.groups_outlined)),
+      if (widget.isGroup && (widget.myRole == 'OWNER' || widget.myRole == 'MODERATOR')) IconButton(tooltip: 'إضافة عضو', onPressed: _addMember, icon: const Icon(Icons.person_add_alt_1)),
     ]),
     body: Column(children: [
       if (_error != null) MaterialBanner(content: Text(_error!), actions: [
@@ -239,7 +315,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               final message = _messages[index] as Map<String, dynamic>;
               final sender = message['sender'] as Map<String, dynamic>? ?? {};
               final mine = sender['id'] == widget.session.userId;
-              return Align(
+              return GestureDetector(
+                onLongPress: widget.isGroup && widget.canPin ? () => _togglePin(message) : null,
+                child: Align(
                 alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
                 child: Container(
                   constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .78),
@@ -263,7 +341,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
                   ]),
                 ),
-              );
+              ));
             },
           )),
       SafeArea(top: false, child: Padding(
@@ -286,4 +364,98 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (date == null) return '';
     return '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
   }
+}
+
+
+class GroupMembersScreen extends StatefulWidget {
+  const GroupMembersScreen({super.key, required this.session, required this.conversationId, required this.myRole});
+  final AuthSession session;
+  final String conversationId;
+  final String myRole;
+  @override
+  State<GroupMembersScreen> createState() => _GroupMembersScreenState();
+}
+
+class _GroupMembersScreenState extends State<GroupMembersScreen> {
+  final _api = AuthService();
+  List<dynamic> _members = [];
+  bool _loading = true;
+
+  @override
+  void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    try {
+      final members = await _api.groupMembers(widget.session.token, widget.conversationId);
+      if (mounted) setState(() { _members = members; _loading = false; });
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _loading = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+  }
+
+  Future<void> _action(String action, Map<String, dynamic> member) async {
+    final id = member['userId'] as String;
+    try {
+      switch (action) {
+        case 'promote':
+          await _api.setMemberRole(widget.session.token, widget.conversationId, id, 'MODERATOR');
+          break;
+        case 'demote':
+          await _api.setMemberRole(widget.session.token, widget.conversationId, id, 'MEMBER');
+          break;
+        case 'pin_on':
+          await _api.setPinPermission(widget.session.token, widget.conversationId, id, true);
+          break;
+        case 'pin_off':
+          await _api.setPinPermission(widget.session.token, widget.conversationId, id, false);
+          break;
+        case 'remove':
+          await _api.removeGroupMember(widget.session.token, widget.conversationId, id);
+          break;
+      }
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('أعضاء المجموعة')),
+    body: _loading ? const Center(child: CircularProgressIndicator()) : RefreshIndicator(
+      onRefresh: _load,
+      child: ListView.separated(
+        itemCount: _members.length,
+        separatorBuilder: (_, __) => const Divider(height: 1),
+        itemBuilder: (context, index) {
+          final member = _members[index] as Map<String, dynamic>;
+          final role = member['role'] as String;
+          final isOwner = widget.myRole == 'OWNER';
+          final isModerator = widget.myRole == 'MODERATOR';
+          final canManage = isOwner || (isModerator && role == 'MEMBER');
+          final options = <PopupMenuEntry<String>>[];
+          if (isOwner && role == 'MEMBER') options.add(const PopupMenuItem(value: 'promote', child: Text('تعيين مشرف')));
+          if (isOwner && role == 'MODERATOR') {
+            options.add(const PopupMenuItem(value: 'demote', child: Text('إزالة صلاحية المشرف')));
+            options.add(PopupMenuItem(value: member['canPin'] == true ? 'pin_off' : 'pin_on',
+              child: Text(member['canPin'] == true ? 'سحب صلاحية تثبيت الرسائل' : 'منح صلاحية تثبيت الرسائل')));
+          }
+          if (canManage) options.add(const PopupMenuItem(value: 'remove', child: Text('إزالة من المجموعة')));
+          return ListTile(
+            leading: CircleAvatar(child: Text((member['displayName'] as String? ?? '?').characters.first)),
+            title: Text(member['displayName'] as String? ?? 'عضو'),
+            subtitle: Text(role == 'OWNER' ? 'مدير المجموعة' : role == 'MODERATOR'
+              ? (member['canPin'] == true ? 'مشرف • يستطيع تثبيت الرسائل' : 'مشرف') : 'عضو'),
+            trailing: options.isEmpty ? null : PopupMenuButton<String>(
+              onSelected: (value) => _action(value, member),
+              itemBuilder: (_) => options,
+            ),
+          );
+        },
+      ),
+    ),
+  );
 }
