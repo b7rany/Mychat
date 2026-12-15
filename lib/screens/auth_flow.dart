@@ -486,6 +486,20 @@ class _AdminDashboardState extends State<AdminDashboard> {
       Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.video_library)), title: const Text('إرسال الفيديو'), value: _videosEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(videos: v))),
       Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.attach_file)), title: const Text('إرسال الملفات والمستندات'), value: _filesEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(files: v))),
       Card(child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.people_alt_outlined)),
+        title: const Text('إدارة المستخدمين'),
+        subtitle: const Text('عرض الحسابات والتحذير والتقييد والحظر وإعادة التفعيل.'),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminUsersScreen(session: widget.session))),
+      )),
+      Card(child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.groups_outlined)),
+        title: const Text('إدارة المجموعات'),
+        subtitle: const Text('عرض المجموعات وتعديل بياناتها أو حذفها.'),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminGroupsScreen(session: widget.session))),
+      )),
+      Card(child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.backup_outlined)),
         title: const Text('النسخ الاحتياطي والاستعادة'),
         subtitle: const Text('نسخة يدوية الآن، ومراجعة النسخ اليومية واستعادتها.'),
@@ -525,6 +539,155 @@ class _AdminDashboardState extends State<AdminDashboard> {
         onChanged: _savingPtt ? null : _setPttEnabled,
       )),
     ]),
+  );
+}
+
+class _AdminUsersScreen extends StatefulWidget {
+  const _AdminUsersScreen({required this.session});
+  final AuthSession session;
+  @override
+  State<_AdminUsersScreen> createState() => _AdminUsersScreenState();
+}
+
+class _AdminUsersScreenState extends State<_AdminUsersScreen> {
+  final _api = AuthService();
+  final _query = TextEditingController();
+  List<dynamic> _users = [];
+  bool _loading = true;
+
+  @override
+  void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    try {
+      final users = await _api.adminUsers(widget.session.token, query: _query.text.trim());
+      if (mounted) setState(() { _users = users; _loading = false; });
+    } on ApiException catch (e) {
+      if (mounted) { setState(() => _loading = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))); }
+    }
+  }
+
+  Future<void> _action(String id, String action) async {
+    try {
+      await _api.adminModerateUser(widget.session.token, id, action);
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('إدارة المستخدمين'), actions: [
+      IconButton(onPressed: _load, icon: const Icon(Icons.search)),
+    ]),
+    body: Column(children: [
+      Padding(padding: const EdgeInsets.all(12), child: TextField(
+        controller: _query, decoration: InputDecoration(labelText: 'بحث بالاسم أو المعرف', suffixIcon: IconButton(onPressed: _load, icon: const Icon(Icons.search))),
+        onSubmitted: (_) => _load(),
+      )),
+      Expanded(child: _loading ? const Center(child: CircularProgressIndicator())
+        : ListView.builder(itemCount: _users.length, itemBuilder: (context, index) {
+          final user = Map<String, dynamic>.from(_users[index] as Map);
+          final id = user['id'] as String;
+          return Card(child: ListTile(
+            title: Text('${user['displayName']} • ${user['publicId'] ?? '—'}'),
+            subtitle: Text('${user['isActive'] == true ? 'نشط' : 'محظور'} • ${user['isWriteRestricted'] == true ? 'مقيّد الكتابة' : 'الكتابة متاحة'} • تحذيرات: ${user['warningCount'] ?? 0}'),
+            trailing: PopupMenuButton<String>(
+              onSelected: (value) => _action(id, value),
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: 'WARN', child: Text('تحذير')),
+                PopupMenuItem(value: user['isWriteRestricted'] == true ? 'RESTORE_WRITING' : 'RESTRICT_WRITING', child: Text(user['isWriteRestricted'] == true ? 'رفع تقييد الكتابة' : 'تقييد الكتابة')),
+                PopupMenuItem(value: user['isActive'] == true ? 'BAN' : 'UNBAN', child: Text(user['isActive'] == true ? 'حظر الحساب' : 'إعادة التفعيل')),
+              ],
+            ),
+          ));
+        })),
+    ]),
+  );
+}
+
+class _AdminGroupsScreen extends StatefulWidget {
+  const _AdminGroupsScreen({required this.session});
+  final AuthSession session;
+  @override
+  State<_AdminGroupsScreen> createState() => _AdminGroupsScreenState();
+}
+
+class _AdminGroupsScreenState extends State<_AdminGroupsScreen> {
+  final _api = AuthService();
+  List<dynamic> _groups = [];
+  bool _loading = true;
+
+  @override
+  void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    try {
+      final groups = await _api.adminGroups(widget.session.token);
+      if (mounted) setState(() { _groups = groups; _loading = false; });
+    } on ApiException catch (e) {
+      if (mounted) { setState(() => _loading = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))); }
+    }
+  }
+
+  Future<void> _edit(Map<String, dynamic> group) async {
+    final title = TextEditingController(text: group['title'] as String? ?? '');
+    final description = TextEditingController(text: group['description'] as String? ?? '');
+    bool isPublic = group['isPublic'] == true;
+    final result = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+      title: const Text('تعديل المجموعة'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: title, decoration: const InputDecoration(labelText: 'اسم المجموعة')),
+        TextField(controller: description, decoration: const InputDecoration(labelText: 'الوصف')),
+        SwitchListTile(value: isPublic, title: const Text('مجموعة عامة'), onChanged: (v) => refresh(() => isPublic = v)),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ')),
+      ],
+    )));
+    if (result != true) return;
+    try {
+      await _api.adminUpdateGroup(widget.session.token, group['id'] as String, {
+        'title': title.text.trim(), 'description': description.text.trim(), 'isPublic': isPublic,
+      });
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _delete(Map<String, dynamic> group) async {
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('حذف المجموعة'),
+      content: const Text('سيؤدي الحذف إلى إزالة المجموعة ورسائلها وأعضائها نهائياً. هل تريد المتابعة؟'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حذف')),
+      ],
+    ));
+    if (ok != true) return;
+    try { await _api.adminDeleteGroup(widget.session.token, group['id'] as String); await _load(); }
+    on ApiException catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))); }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('إدارة المجموعات'), actions: [
+      IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+    ]),
+    body: _loading ? const Center(child: CircularProgressIndicator())
+      : ListView.builder(itemCount: _groups.length, itemBuilder: (context, index) {
+        final group = Map<String, dynamic>.from(_groups[index] as Map);
+        final count = (group['_count'] as Map?)?['members'] ?? 0;
+        return Card(child: ListTile(
+          title: Text(group['title'] as String? ?? 'مجموعة'),
+          subtitle: Text('${group['isPublic'] == true ? 'عامة' : 'خاصة'} • $count عضو • ${group['isActive'] == true ? 'نشطة' : 'متوقفة'}'),
+          onTap: () => _edit(group),
+          trailing: IconButton(onPressed: () => _delete(group), icon: const Icon(Icons.delete_outline)),
+        ));
+      }),
   );
 }
 
