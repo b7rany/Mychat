@@ -387,6 +387,48 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
   });
 }));
 
+app.get('/api/me', authenticate, asyncRoute(async (req, res) => {
+  const user = await prisma.user.findUnique({
+    where: { id: req.auth!.userId },
+    select: { id: true, publicId: true, username: true, displayName: true, profileEmoji: true, bio: true, role: true, securityQuestion: true, createdAt: true }
+  });
+  if (!user) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  return res.json({ user });
+}));
+
+app.patch('/api/me/profile', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({
+    displayName: z.string().trim().min(1).max(40).optional(),
+    profileEmoji: z.string().trim().min(1).max(16).optional(),
+    bio: z.string().trim().max(160).optional()
+  }).refine(value => Object.keys(value).length > 0).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const user = await prisma.user.update({
+    where: { id: req.auth!.userId }, data: parsed.data,
+    select: { id: true, publicId: true, displayName: true, profileEmoji: true, bio: true }
+  });
+  return res.json({ user });
+}));
+
+app.patch('/api/me/security-question', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({
+    currentPassword: z.string().min(1).max(128),
+    securityQuestion: z.string().trim().min(5).max(200),
+    securityAnswer: z.string().trim().min(2).max(200)
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const user = await prisma.user.findUnique({ where: { id: req.auth!.userId } });
+  if (!user || !(await bcrypt.compare(parsed.data.currentPassword, user.passwordHash))) {
+    return res.status(401).json({ error: 'CURRENT_PASSWORD_INCORRECT' });
+  }
+  const securityAnswerHash = await bcrypt.hash(parsed.data.securityAnswer.toLocaleLowerCase(), 12);
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { securityQuestion: parsed.data.securityQuestion, securityAnswerHash }
+  });
+  return res.json({ success: true });
+}));
+
 app.post('/api/auth/change-password', authenticate, asyncRoute(async (req, res) => {
   const schema = z.object({ currentPassword: z.string().min(1), newPassword: z.string().min(10).max(128) });
   const parsed = schema.safeParse(req.body);
