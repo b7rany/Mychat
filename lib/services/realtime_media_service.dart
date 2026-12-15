@@ -109,7 +109,7 @@ class RealtimeMediaService {
       }
     });
     socket.on('rtc:peer-left', (dynamic raw) async {
-      if (raw is! Map) return;
+      if (raw is! Map || _disposed) return;
       final peerId = raw['userId']?.toString();
       if (peerId == null) return;
       await _closePeer(peerId);
@@ -131,8 +131,15 @@ class RealtimeMediaService {
       onError('SCREEN_FORCE_STOP');
     });
     socket.on('broadcast:ended', (_) async {
-      await setMicrophoneEnabled(false);
+      if (_disposed) return;
+      await leave();
       onError('BROADCAST_ENDED');
+    });
+    socket.on('rtc:access-revoked', (dynamic raw) async {
+      if (_disposed) return;
+      final reason = raw is Map ? raw['reason']?.toString() : null;
+      await leave();
+      onError(reason == 'USER_BLOCKED' ? 'RTC_ACCESS_REVOKED_USER_BLOCKED' : 'RTC_ACCESS_REVOKED');
     });
     socket.on('rtc:signal', (dynamic raw) async {
       if (raw is! Map || _disposed) return;
@@ -274,6 +281,7 @@ class RealtimeMediaService {
     _socket = null;
     _conversationId = null;
     _mode = null;
+    _userId = null;
   }
 
   Future<void> _closePeer(String peerId) async {
