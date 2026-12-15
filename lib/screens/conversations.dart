@@ -1638,6 +1638,44 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
               onPressed: () async {
                 final userId = member['userId'] as String;
                 Navigator.pop(ctx);
+                final reason = await showDialog<String>(
+                  context: context,
+                  builder: (dialogContext) => SimpleDialog(
+                    title: const Text('الإبلاغ عن العضو'),
+                    children: [
+                      for (final item in const {
+                        'SPAM': 'رسائل مزعجة',
+                        'HARASSMENT': 'إساءة أو مضايقة',
+                        'INAPPROPRIATE': 'محتوى غير لائق',
+                        'IMPERSONATION': 'انتحال شخصية',
+                        'OTHER': 'سبب آخر',
+                      }.entries)
+                        SimpleDialogOption(
+                          onPressed: () => Navigator.pop(dialogContext, item.key),
+                          child: Text(item.value),
+                        ),
+                    ],
+                  ),
+                );
+                if (reason == null || !mounted) return;
+                try {
+                  await _api.submitUserReport(
+                    token: widget.session.token,
+                    targetUserId: userId,
+                    conversationId: widget.conversationId,
+                    reason: reason,
+                  );
+                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إرسال البلاغ إلى إدارة التطبيق.')));
+                } on ApiException catch (e) {
+                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+                }
+              },
+              child: const Text('إبلاغ عن العضو'),
+            ),
+            TextButton(
+              onPressed: () async {
+                final userId = member['userId'] as String;
+                Navigator.pop(ctx);
                 final confirm = await showDialog<bool>(
                   context: context,
                   builder: (dialogContext) => AlertDialog(
