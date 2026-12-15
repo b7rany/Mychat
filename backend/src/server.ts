@@ -148,6 +148,185 @@ app.post('/api/auth/change-password', authenticate, asyncRoute(async (req, res) 
   return res.json({ success: true });
 }));
 
+
+// Conversation membership is checked on every read/write request. joinedAt is the
+// visibility boundary: a returning member cannot retrieve messages from their absence.
+async function activeMembership(conversationId: string, userId: string) {
+  return prisma.conversationMember.findFirst({
+    where: { conversationId, userId, leftAt: null },
+    select: { id: true, role: true, joinedAt: true, isMuted: true }
+  });
+}
+
+app.get('/api/conversations', authenticate, asyncRoute(async (req, res) => {
+  const memberships = await prisma.conversationMember.findMany({
+    where: { userId: req.auth!.userId, leftAt: null, conversation: { isActive: true } },
+    orderBy: { conversation: { updatedAt: 'desc' } },
+    include: {
+      conversation: {
+        include: {
+          members: { where: { leftAt: null }, include: { user: { select: { publicId: true, displayName: true } } } },
+          messages: { where: { createdAt: { gte: new Date(0) } }, orderBy: { createdAt: 'desc' }, take: 1,
+            include: { sender: { select: { displayName: true } } } }
+        }
+      }
+    }
+  });
+  return res.json({ conversations: memberships.map((membership) => ({
+    id: membership.conversation.id,
+    type: membership.conversation.type,
+    title: membership.conversation.title,
+    description: membership.conversation.description,
+    role: membership.role,
+    joinedAt: membership.joinedAt,
+    memberCount: membership.conversation.members.length,
+    members: membership.conversation.members.map((m) => ({ publicId: m.user.publicId, displayName: m.user.displayName })),
+    lastMessage: membership.conversation.messages[0] ?? null
+  })) });
+}));
+
+app.post('/api/conversations/private', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({ publicId: z.string().regex(/^\\d{3}$/) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const target = await prisma.user.findUnique({ where: { publicId: parsed.data.publicId } });
+  if (!target || !target.isActive) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  if (target.id === req.auth!.userId) return res.status(400).json({ error: 'CANNOT_MESSAGE_SELF' });
+
+  const existing = await prisma.conversation.findFirst({
+    where: {
+      type: 'PRIVATE', isActive: true,
+      AND: [
+        { members: { some: { userId: req.auth!.userId, leftAt: null } } },
+        { members: { some: { userId: target.id, leftAt: null } } }
+      ]
+    },
+    select: { id: true }
+  });
+  if (existing) return res.json({ conversationId: existing.id, created: false });
+
+  const conversation = await prisma.conversation.create({
+    data: {
+      type: 'PRIVATE',
+      createdById: req.auth!.userId,
+      members: { create: [
+        { userId: req.auth!.userId, role: 'MEMBER' },
+        { userId: target.id, role: 'MEMBER' }
+      ] }
+    },
+    select: { id: true }
+  });
+  return res.status(201).json({ conversationId: conversation.id, created: true });
+}));
+
+app.post('/api/conversations/groups', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({
+    title: z.string().trim().min(2).max(80),
+    description: z.string().trim().max(300).optional()
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const conversation = await prisma.conversation.create({
+    data: {
+      type: 'GROUP',
+      title: parsed.data.title,
+      description: parsed.data.description,
+      createdById: req.auth!.userId,
+      members: { create: { userId: req.auth!.userId, role: 'OWNER' } }
+    },
+    select: { id: true, title: true, description: true, createdAt: true }
+  });
+  return res.status(201).json({ conversation });
+}));
+
+app.post('/api/conversations/:id/members', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({ publicId: z.string().regex(/^\\d{3}$/) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const conversationId = req.params.id;
+  const actor = await activeMembership(conversationId, req.auth!.userId);
+  if (!actor || !['OWNER', 'MODERATOR'].includes(actor.role)) return res.status(403).json({ error: 'GROUP_MODERATOR_ONLY' });
+  const conversation = await prisma.conversation.findUnique({ where: { id: conversationId }, select: { type: true } });
+  if (!conversation || conversation.type !== 'GROUP') return res.status(404).json({ error: 'GROUP_NOT_FOUND' });
+  const target = await prisma.user.findUnique({ where: { publicId: parsed.data.publicId } });
+  if (!target || !target.isActive) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  const previous = await prisma.conversationMember.findUnique({
+    where: { conversationId_userId: { conversationId, userId: target.id } }
+  });
+  if (previous?.leftAt === null) return res.status(409).json({ error: 'ALREADY_MEMBER' });
+  if (previous) {
+    await prisma.conversationMember.update({
+      where: { id: previous.id },
+      data: { joinedAt: new Date(), leftAt: null, role: 'MEMBER' }
+    });
+  } else {
+    await prisma.conversationMember.create({ data: { conversationId, userId: target.id, role: 'MEMBER' } });
+  }
+  return res.json({ success: true });
+}));
+
+app.get('/api/conversations/:id/messages', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = req.params.id;
+  const membership = await activeMembership(conversationId, req.auth!.userId);
+  if (!membership) return res.status(403).json({ error: 'NOT_A_MEMBER' });
+  const before = req.query.before ? new Date(String(req.query.before)) : undefined;
+  if (before && Number.isNaN(before.getTime())) return res.status(400).json({ error: 'INVALID_CURSOR' });
+  const messages = await prisma.message.findMany({
+    where: {
+      conversationId,
+      createdAt: { gte: membership.joinedAt, ...(before ? { lt: before } : {}) }
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+    include: {
+      sender: { select: { id: true, publicId: true, displayName: true } },
+      reads: { select: { userId: true, readAt: true, user: { select: { displayName: true } } } }
+    }
+  });
+  return res.json({ messages: messages.reverse(), joinedAt: membership.joinedAt });
+}));
+
+app.post('/api/conversations/:id/messages', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({ content: z.string().trim().min(1).max(4000) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const conversationId = req.params.id;
+  const membership = await activeMembership(conversationId, req.auth!.userId);
+  if (!membership) return res.status(403).json({ error: 'NOT_A_MEMBER' });
+  if (membership.isMuted) return res.status(403).json({ error: 'MEMBER_MUTED' });
+  const message = await prisma.message.create({
+    data: { conversationId, senderId: req.auth!.userId, content: parsed.data.content },
+    include: { sender: { select: { id: true, publicId: true, displayName: true } } }
+  });
+  await prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+  return res.status(201).json({ message });
+}));
+
+app.post('/api/conversations/:id/read', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({ messageIds: z.array(z.string().min(1)).max(100) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const conversationId = req.params.id;
+  const membership = await activeMembership(conversationId, req.auth!.userId);
+  if (!membership) return res.status(403).json({ error: 'NOT_A_MEMBER' });
+  const visibleMessages = await prisma.message.findMany({
+    where: { id: { in: parsed.data.messageIds }, conversationId, createdAt: { gte: membership.joinedAt } },
+    select: { id: true }
+  });
+  await prisma.messageRead.createMany({
+    data: visibleMessages.map((message) => ({ messageId: message.id, userId: req.auth!.userId })),
+    skipDuplicates: true
+  });
+  return res.json({ success: true, marked: visibleMessages.length });
+}));
+
+app.post('/api/conversations/:id/leave', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = req.params.id;
+  const membership = await activeMembership(conversationId, req.auth!.userId);
+  if (!membership) return res.status(404).json({ error: 'NOT_A_MEMBER' });
+  if (membership.role === 'OWNER') return res.status(400).json({ error: 'OWNER_CANNOT_LEAVE' });
+  await prisma.conversationMember.update({
+    where: { id: membership.id },
+    data: { leftAt: new Date() }
+  });
+  return res.json({ success: true });
+}));
+
 app.get('/api/admin/overview', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   const [users, activeUsers] = await Promise.all([
