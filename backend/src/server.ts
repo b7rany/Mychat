@@ -56,6 +56,16 @@ io.use((socket, next) => {
     next(new Error('INVALID_TOKEN'));
   }
 });
+async function evictUserFromConversation(conversationId: string, userId: string) {
+  const room = `conversation:${conversationId}`;
+  const socketIds = [...(io.sockets.adapter.rooms.get(room) ?? [])];
+  for (const socketId of socketIds) {
+    const client = io.sockets.sockets.get(socketId);
+    if (client?.data.userId === userId) await client.leave(room);
+  }
+  io.to(room).emit('presence:changed', { userId, online: false });
+}
+
 io.on('connection', (socket) => {
   const userId = socket.data.userId as string;
   socket.on('conversation:join', async (conversationId: unknown, acknowledge?: (result: unknown) => void) => {
@@ -615,6 +625,7 @@ app.post('/api/conversations/:id/leave', authenticate, asyncRoute(async (req, re
     where: { id: membership.id },
     data: { leftAt: new Date() }
   });
+  await evictUserFromConversation(conversationId, req.auth!.userId);
   return res.json({ success: true });
 }));
 
@@ -639,16 +650,20 @@ async function recordGroupJoin(conversationId: string, userId: string) {
   ]);
   if (!group || !user) return;
   if (group.memberEventsEnabled) {
-    await prisma.message.create({
+    const eventMessage = await prisma.message.create({
       data: { conversationId, senderId: userId, type: 'SYSTEM',
-        content: `${user.displayName} انضم إلى المجموعة.` }
+        content: `${user.displayName} انضم إلى المجموعة.` },
+      include: { sender: { select: { id: true, publicId: true, displayName: true } } }
     });
+    io.to(`conversation:${conversationId}`).emit('message:new', eventMessage);
   }
   if (group.welcomeEnabled && group.welcomeText.trim()) {
-    await prisma.message.create({
+    const welcomeMessage = await prisma.message.create({
       data: { conversationId, senderId: group.createdById, type: 'SYSTEM',
-        content: group.welcomeText.replaceAll('{name}', user.displayName).slice(0, 500) }
+        content: group.welcomeText.replaceAll('{name}', user.displayName).slice(0, 500) },
+      include: { sender: { select: { id: true, publicId: true, displayName: true } } }
     });
+    io.to(`conversation:${conversationId}`).emit('message:new', welcomeMessage);
   }
 }
 
@@ -658,10 +673,12 @@ async function recordGroupLeave(conversationId: string, userId: string) {
     prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } })
   ]);
   if (group?.type === 'GROUP' && group.memberEventsEnabled && user) {
-    await prisma.message.create({
+    const eventMessage = await prisma.message.create({
       data: { conversationId, senderId: userId, type: 'SYSTEM',
-        content: `${user.displayName} غادر المجموعة.` }
+        content: `${user.displayName} غادر المجموعة.` },
+      include: { sender: { select: { id: true, publicId: true, displayName: true } } }
     });
+    io.to(`conversation:${conversationId}`).emit('message:new', eventMessage);
   }
 }
 
@@ -1009,6 +1026,7 @@ app.delete('/api/conversations/:id/members/:userId', authenticate, asyncRoute(as
   if (!isOwner && !isModerator) return res.status(403).json({ error: 'GROUP_MODERATOR_ONLY' });
   if (isModerator && target.role !== 'MEMBER') return res.status(403).json({ error: 'CANNOT_REMOVE_MODERATOR' });
   await prisma.conversationMember.update({ where: { id: target.id }, data: { leftAt: new Date() } });
+  await evictUserFromConversation(conversationId, targetUserId);
   return res.json({ success: true });
 }));
 
