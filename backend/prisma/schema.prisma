@@ -72,6 +72,9 @@ model Conversation {
   pttEnabled Boolean @default(true)
   pttMode String @default("SINGLE_SPEAKER")
   pttDurationSeconds Int @default(30)
+  memberEventsEnabled Boolean @default(true)
+  welcomeEnabled Boolean @default(false)
+  welcomeText String @default("مرحباً {name}، نورت المجموعة!")
 
   members     ConversationMember[]
   joinRequests GroupJoinRequest[]
