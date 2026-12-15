@@ -545,6 +545,18 @@ app.get('/api/me', authenticate, asyncRoute(async (req, res) => {
   return res.json({ user });
 }));
 
+app.patch('/api/me/public-id', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({ publicId: z.string().regex(/^\d{3}$/) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const existing = await prisma.user.findUnique({ where: { publicId: parsed.data.publicId }, select: { id: true } });
+  if (existing && existing.id !== req.auth!.userId) return res.status(409).json({ error: 'PUBLIC_ID_TAKEN' });
+  const user = await prisma.user.update({
+    where: { id: req.auth!.userId }, data: { publicId: parsed.data.publicId },
+    select: { id: true, publicId: true }
+  });
+  return res.json({ user });
+}));
+
 app.patch('/api/me/profile', authenticate, asyncRoute(async (req, res) => {
   const parsed = z.object({
     displayName: z.string().trim().min(1).max(40).optional(),
