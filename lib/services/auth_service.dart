@@ -348,6 +348,15 @@ class AuthService {
   Future<void> setPttDirectAccess(String token, String groupId, String userId, bool allowed) async =>
       _authorizedPatch('/api/conversations/$groupId/ptt/direct-access', token, {'userId': userId, 'allowed': allowed});
 
+  Future<Map<String, dynamic>> setPttMemberControls(String token, String groupId, String userId,
+      {bool? muted, int? blockMinutes, bool unblock = false}) async =>
+      _authorizedPatch('/api/conversations/$groupId/ptt/member-controls', token, {
+        'userId': userId,
+        if (muted != null) 'muted': muted,
+        if (blockMinutes != null) 'blockMinutes': blockMinutes,
+        if (unblock) 'unblock': true,
+      });
+
   Future<void> setAdminPttEnabled(String token, bool enabled) async =>
       _authorizedPatch('/api/admin/ptt', token, {'enabled': enabled});
 
