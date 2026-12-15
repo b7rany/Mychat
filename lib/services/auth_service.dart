@@ -126,6 +126,8 @@ class AuthService {
         return 'لا يمكنك بدء محادثة مع حسابك نفسه.';
       case 'USER_BLOCKED':
         return 'لا يمكن التواصل مع هذا العضو بسبب وجود حظر شخصي بينكما.';
+      case 'ANNOUNCEMENT_OWNER_ONLY':
+        return 'الإعلان الصوتي متاح لمدير المجموعة فقط، ويجب أن يكون الملف صوتياً.';
       case 'CANNOT_BLOCK_SELF':
         return 'لا يمكنك حظر حسابك نفسه.';
       case 'WRITING_RESTRICTED':
@@ -623,10 +625,11 @@ class AuthService {
     }
   }
 
-  Future<Map<String, dynamic>> uploadAudio(String token, String conversationId, String filePath) async {
+  Future<Map<String, dynamic>> uploadAudio(String token, String conversationId, String filePath, {bool announcement = false}) async {
     if (!await File(filePath).exists()) throw ApiException('تعذر العثور على التسجيل الصوتي.');
     final request = http.MultipartRequest('POST', _uri('/api/conversations/$conversationId/attachments'));
     request.headers['Authorization'] = 'Bearer $token';
+    if (announcement) request.fields['announcement'] = 'true';
     request.files.add(await http.MultipartFile.fromPath(
       'file', filePath, filename: filePath.split('/').last,
       contentType: MediaType('audio', 'mp4'),
