@@ -8,7 +8,7 @@ import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { PrismaClient } from '@prisma/client';
 import multer from 'multer';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { mkdirSync, createReadStream } from 'node:fs';
 import path from 'node:path';
 
@@ -252,6 +252,84 @@ app.post('/api/conversations/groups', authenticate, asyncRoute(async (req, res) 
   return res.status(201).json({ conversation });
 }));
 
+
+
+const inviteBaseUrl = process.env.INVITE_BASE_URL?.replace(/\/+$/, '');
+
+app.get('/api/conversations/:id/invite', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const invite = await prisma.groupInvite.findUnique({ where: { conversationId }, select: { createdAt: true, revokedAt: true } });
+  return res.json({ active: !!invite && invite.revokedAt === null, createdAt: invite?.createdAt ?? null });
+}));
+
+app.post('/api/conversations/:id/invite', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const group = await prisma.conversation.findFirst({
+    where: { id: conversationId, type: 'GROUP', isActive: true },
+    select: { id: true, title: true }
+  });
+  if (!group) return res.status(404).json({ error: 'GROUP_NOT_FOUND' });
+  const token = randomBytes(32).toString('hex');
+  const tokenHash = createHash('sha256').update(token).digest('hex');
+  await prisma.groupInvite.upsert({
+    where: { conversationId },
+    create: { conversationId, tokenHash, createdById: req.auth!.userId, revokedAt: null },
+    update: { tokenHash, createdById: req.auth!.userId, createdAt: new Date(), revokedAt: null }
+  });
+  return res.status(201).json({
+    code: token,
+    url: inviteBaseUrl ? inviteBaseUrl + '/join?code=' + token : null,
+    groupTitle: group.title,
+    unlimited: true
+  });
+}));
+
+app.delete('/api/conversations/:id/invite', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  await prisma.groupInvite.updateMany({
+    where: { conversationId, revokedAt: null },
+    data: { revokedAt: new Date() }
+  });
+  return res.json({ success: true });
+}));
+
+app.post('/api/invites/:code/join', authenticate, asyncRoute(async (req, res) => {
+  const code = String(req.params.code);
+  if (!/^[a-f0-9]{64}$/.test(code)) return res.status(404).json({ error: 'INVITE_NOT_FOUND' });
+  const tokenHash = createHash('sha256').update(code).digest('hex');
+  const invite = await prisma.groupInvite.findUnique({
+    where: { tokenHash },
+    include: { conversation: { select: { id: true, title: true, type: true, isActive: true } } }
+  });
+  if (!invite || invite.revokedAt || invite.conversation.type !== 'GROUP' || !invite.conversation.isActive) {
+    return res.status(404).json({ error: 'INVITE_NOT_FOUND' });
+  }
+  const conversationId = invite.conversationId;
+  const existing = await prisma.conversationMember.findUnique({
+    where: { conversationId_userId: { conversationId, userId: req.auth!.userId } }
+  });
+  if (existing?.leftAt === null) return res.status(409).json({ error: 'ALREADY_MEMBER' });
+  if (existing) {
+    await prisma.conversationMember.update({
+      where: { id: existing.id },
+      data: { joinedAt: new Date(), leftAt: null, role: 'MEMBER', isMuted: false, canPin: false }
+    });
+  } else {
+    await prisma.conversationMember.create({
+      data: { conversationId, userId: req.auth!.userId, role: 'MEMBER' }
+    });
+  }
+  return res.json({ success: true, conversationId, groupTitle: invite.conversation.title });
+}));
 
 app.get('/api/groups/public', authenticate, asyncRoute(async (req, res) => {
   const groups = await prisma.conversation.findMany({
