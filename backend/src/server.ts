@@ -2219,7 +2219,7 @@ app.patch('/api/admin/reports/:id', authenticate, asyncRoute(async (req, res) =>
 
 app.get('/api/admin/backups', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
-  const backups = readdirSync(backupDir).filter(name => /^esterahaati-[0-9T-]+\.json\.gz$/.test(name)).map(filename => ({
+  const backups = readdirSync(backupDir).filter(name => /^esterahaati-[0-9TZ-]+\.json\.gz$/.test(name)).map(filename => ({
     filename, sizeBytes: statSync(path.join(backupDir, filename)).size,
     createdAt: statSync(path.join(backupDir, filename)).mtime.toISOString()
   })).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -2235,7 +2235,7 @@ app.post('/api/admin/backups', authenticate, asyncRoute(async (req, res) => {
 app.post('/api/admin/backups/:filename/restore', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   const filename = String(req.params.filename);
-  if (!/^esterahaati-[0-9T-]+\.json\.gz$/.test(filename) || !req.body?.confirm) {
+  if (!/^esterahaati-[0-9TZ-]+\.json\.gz$/.test(filename) || !req.body?.confirm) {
     return res.status(400).json({ error: 'BACKUP_RESTORE_CONFIRMATION_REQUIRED' });
   }
   await restoreDatabaseBackup(filename);
@@ -2280,7 +2280,7 @@ app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
 
 async function ensureDailyBackup() {
   try {
-    const latest = readdirSync(backupDir).filter(name => /^esterahaati-[0-9T-]+\.json\.gz$/.test(name))
+    const latest = readdirSync(backupDir).filter(name => /^esterahaati-[0-9TZ-]+\.json\.gz$/.test(name))
       .map(name => statSync(path.join(backupDir, name)).mtimeMs).sort((a, b) => b - a)[0] ?? 0;
     if (Date.now() - latest >= 24 * 60 * 60 * 1000) await createDatabaseBackup();
   } catch (error) { console.error('Automatic backup failed:', error); }
