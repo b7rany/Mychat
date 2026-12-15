@@ -1823,6 +1823,10 @@ app.post('/api/support/tickets/:id/messages', authenticate, asyncRoute(async (re
     where: { id: ticket.id },
     data: { updatedAt: new Date(), ...(req.auth?.role === 'ADMIN' ? { status: 'REPLIED' } : { status: 'IN_PROGRESS' }) }
   });
+  const eventPayload = { ticketId: ticket.id, subject: ticket.subject, message };
+  io.to(`user:${ticket.userId}`).emit('support:message', eventPayload);
+  const adminUsers = await prisma.user.findMany({ where: { role: 'ADMIN', isActive: true }, select: { id: true } });
+  for (const admin of adminUsers) io.to(`user:${admin.id}`).emit('support:message', eventPayload);
   return res.status(201).json({ message });
 }));
 
