@@ -187,6 +187,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     appBar: AppBar(
       title: const Text('استراحتي'),
       actions: [
+        IconButton(tooltip: 'الإشعارات والإشارات', onPressed: () => Navigator.push(context, MaterialPageRoute(
+          builder: (_) => MentionNotificationsScreen(session: widget.session))), icon: const Icon(Icons.notifications_outlined)),
         IconButton(tooltip: 'المظهر واللغة', onPressed: widget.onSettingsTap, icon: const Icon(Icons.palette_outlined)),
         IconButton(tooltip: 'ملفي الشخصي والأمان', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileSettingsScreen(session: widget.session, onAccountDeleted: widget.onLogout))), icon: const Icon(Icons.account_circle_outlined)),
         IconButton(tooltip: 'الدعم الفني', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SupportCenterScreen(session: widget.session))), icon: const Icon(Icons.support_agent)),
@@ -1733,6 +1735,73 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
         subtitle: Text('استراحتي — جميع الحقوق محفوظة.'),
       )),
     ]),
+  );
+}
+
+class MentionNotificationsScreen extends StatefulWidget {
+  const MentionNotificationsScreen({super.key, required this.session});
+  final AuthSession session;
+  @override
+  State<MentionNotificationsScreen> createState() => _MentionNotificationsScreenState();
+}
+
+class _MentionNotificationsScreenState extends State<MentionNotificationsScreen> {
+  final _api = AuthService();
+  List<dynamic> _items = [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    try {
+      final values = await _api.mentionNotifications(widget.session.token);
+      if (mounted) setState(() { _items = values; _loading = false; _error = null; });
+    } on ApiException catch (e) {
+      if (mounted) setState(() { _loading = false; _error = e.message; });
+    }
+  }
+
+  Future<void> _open(Map<String, dynamic> item) async {
+    final message = Map<String, dynamic>.from(item['message'] as Map);
+    final conversation = Map<String, dynamic>.from(message['conversation'] as Map);
+    try { await _api.markMentionNotificationRead(widget.session.token, item['id'] as String); }
+    on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+    if (!mounted) return;
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(
+      session: widget.session, conversationId: conversation['id'] as String,
+      title: conversation['title'] as String? ?? 'محادثة',
+      isGroup: conversation['type'] == 'GROUP',
+    )));
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('الإشعارات والإشارات'), actions: [
+      IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+    ]),
+    body: _loading ? const Center(child: CircularProgressIndicator())
+      : _error != null ? Center(child: Text(_error!))
+      : _items.isEmpty ? const Center(child: Text('لا توجد إشارات إليك حتى الآن.'))
+      : ListView.builder(itemCount: _items.length, itemBuilder: (context, index) {
+        final item = Map<String, dynamic>.from(_items[index] as Map);
+        final message = Map<String, dynamic>.from(item['message'] as Map);
+        final sender = Map<String, dynamic>.from(message['sender'] as Map);
+        final conversation = Map<String, dynamic>.from(message['conversation'] as Map);
+        final unread = item['readAt'] == null;
+        return Card(child: ListTile(
+          leading: CircleAvatar(child: Icon(unread ? Icons.mark_chat_unread : Icons.alternate_email)),
+          title: Text('${sender['displayName'] ?? 'عضو'} أشار إليك'),
+          subtitle: Text('${conversation['title'] ?? 'محادثة'}\n${message['content'] ?? ''}'),
+          isThreeLine: true,
+          trailing: unread ? const Icon(Icons.circle, size: 10, color: Colors.teal) : null,
+          onTap: () => _open(item),
+        ));
+      }),
   );
 }
 
