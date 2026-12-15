@@ -846,6 +846,11 @@ app.post('/api/conversations/:id/messages', authenticate, asyncRoute(async (req,
   const membership = await activeMembership(conversationId, req.auth!.userId);
   if (!membership) return res.status(403).json({ error: 'NOT_A_MEMBER' });
   if (membership.isMuted) return res.status(403).json({ error: 'MEMBER_MUTED' });
+  const senderAccount = await prisma.user.findUnique({
+    where: { id: req.auth!.userId }, select: { isWriteRestricted: true, isActive: true }
+  });
+  if (!senderAccount?.isActive) return res.status(403).json({ error: 'ACCOUNT_DISABLED' });
+  if (senderAccount.isWriteRestricted) return res.status(403).json({ error: 'WRITING_RESTRICTED' });
   const conversation = await prisma.conversation.findUnique({
     where: { id: conversationId },
     select: { type: true, members: { where: { leftAt: null }, select: { userId: true } } }
@@ -1872,6 +1877,35 @@ app.patch('/api/admin/features', authenticate, asyncRoute(async (req, res) => {
     update: { audioMessagesEnabled: parsed.data.audioMessagesEnabled }
   });
   return res.json({ success: true, audioMessagesEnabled: setting.audioMessagesEnabled });
+}));
+
+app.patch('/api/admin/users/:id/action', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const parsed = z.object({
+    action: z.enum(['WARN', 'RESTRICT_WRITING', 'RESTORE_WRITING', 'BAN', 'UNBAN']),
+    note: z.string().trim().max(500).optional().default('')
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const targetId = String(req.params.id);
+  if (targetId === req.auth.userId) return res.status(400).json({ error: 'CANNOT_MODERATE_SELF' });
+  const target = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true } });
+  if (!target) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  const update = parsed.data.action === 'WARN' ? { warningCount: { increment: 1 } }
+    : parsed.data.action === 'RESTRICT_WRITING' ? { isWriteRestricted: true }
+    : parsed.data.action === 'RESTORE_WRITING' ? { isWriteRestricted: false }
+    : parsed.data.action === 'BAN' ? { isActive: false }
+    : { isActive: true };
+  const [user, action] = await prisma.$transaction([
+    prisma.user.update({ where: { id: targetId }, data: update, select: { id: true, isActive: true, isWriteRestricted: true, warningCount: true } }),
+    prisma.adminUserAction.create({ data: {
+      adminId: req.auth.userId, targetId, action: parsed.data.action, note: parsed.data.note
+    } })
+  ]);
+  if (parsed.data.action === 'BAN') {
+    const sockets = await io.fetchSockets();
+    for (const client of sockets) if (client.data.userId === targetId) client.disconnect(true);
+  }
+  return res.json({ user, action: { id: action.id, action: action.action, createdAt: action.createdAt } });
 }));
 
 app.get('/api/admin/reports', authenticate, asyncRoute(async (req, res) => {
