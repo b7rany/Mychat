@@ -350,6 +350,9 @@ class AuthService {
   Future<void> stopBroadcastSpeaker(String token, String groupId, String userId) async =>
       _authorizedPost('/api/conversations/$groupId/broadcast/stop-speaker', token, {'userId': userId});
 
+  Future<void> stopBroadcastScreenShare(String token, String groupId) async =>
+      _authorizedPost('/api/conversations/$groupId/broadcast/stop-screen', token, {});
+
 
 
   Future<Map<String, dynamic>> groupSettings(String token, String groupId) async =>
