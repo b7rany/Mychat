@@ -466,6 +466,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
       Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.video_library)), title: const Text('إرسال الفيديو'), value: _videosEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(videos: v))),
       Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.attach_file)), title: const Text('إرسال الملفات والمستندات'), value: _filesEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(files: v))),
       Card(child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.campaign_outlined)),
+        title: const Text('الإعلانات العامة'),
+        subtitle: const Text('نشر إعلان داخل التطبيق أو لمجموعة محددة.'),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminAnnouncementsScreen(session: widget.session))),
+      )),
+      Card(child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.support_agent)),
         title: const Text('طلبات الدعم الفني'),
         subtitle: const Text('متابعة شكاوى واقتراحات الأعضاء والرد عليها.'),
@@ -491,6 +498,79 @@ class _AdminDashboardState extends State<AdminDashboard> {
         onChanged: _savingPtt ? null : _setPttEnabled,
       )),
     ]),
+  );
+}
+
+class _AdminAnnouncementsScreen extends StatefulWidget {
+  const _AdminAnnouncementsScreen({required this.session});
+  final AuthSession session;
+  @override
+  State<_AdminAnnouncementsScreen> createState() => _AdminAnnouncementsScreenState();
+}
+
+class _AdminAnnouncementsScreenState extends State<_AdminAnnouncementsScreen> {
+  final _api = AuthService();
+  List<dynamic> _items = [];
+  bool _loading = true;
+
+  @override
+  void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    try {
+      final items = await _api.adminAnnouncements(widget.session.token);
+      if (mounted) setState(() { _items = items; _loading = false; });
+    } on ApiException catch (e) {
+      if (mounted) { setState(() => _loading = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))); }
+    }
+  }
+
+  Future<void> _create() async {
+    final title = TextEditingController();
+    final body = TextEditingController();
+    final result = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('إعلان جديد'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: title, maxLength: 120, decoration: const InputDecoration(labelText: 'عنوان الإعلان')),
+        TextField(controller: body, minLines: 3, maxLines: 6, decoration: const InputDecoration(labelText: 'نص الإعلان')),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('نشر')),
+      ],
+    ));
+    if (result != true || title.text.trim().length < 3 || body.text.trim().length < 3) return;
+    try {
+      await _api.createAdminAnnouncement(widget.session.token, title.text.trim(), body.text.trim());
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _delete(String id) async {
+    try { await _api.deleteAdminAnnouncement(widget.session.token, id); await _load(); }
+    on ApiException catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))); }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('إدارة الإعلانات'), actions: [
+      IconButton(onPressed: _create, icon: const Icon(Icons.add)),
+      IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+    ]),
+    body: _loading ? const Center(child: CircularProgressIndicator())
+      : _items.isEmpty ? const Center(child: Text('لا توجد إعلانات.'))
+      : ListView.builder(itemCount: _items.length, itemBuilder: (context, index) {
+        final item = Map<String, dynamic>.from(_items[index] as Map);
+        return Card(child: ListTile(
+          title: Text(item['title'] as String? ?? ''),
+          subtitle: Text('${item['body'] ?? ''}\n${item['isActive'] == true ? 'نشط' : 'متوقف'}'),
+          isThreeLine: true,
+          trailing: IconButton(onPressed: () => _delete(item['id'] as String), icon: const Icon(Icons.delete_outline)),
+        ));
+      }),
+    floatingActionButton: FloatingActionButton.extended(onPressed: _create, icon: const Icon(Icons.add), label: const Text('إعلان جديد')),
   );
 }
 
