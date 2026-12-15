@@ -733,6 +733,20 @@ class AuthService {
     await _authorizedPatch('/api/admin/reports/$reportId', token, {'status': status});
   }
 
+  Future<Map<String, dynamic>> adminRetention(String token) async =>
+      _authorizedGet('/api/admin/retention', token);
+
+  Future<void> setAdminRetentionDays(String token, int days) async {
+    await _authorizedPatch('/api/admin/retention', token, {'days': days});
+  }
+
+  Future<void> setMessageRetentionExemption(String token, String messageId, bool exempt) async {
+    await _authorizedPatch('/api/admin/messages/$messageId/retention-exemption', token, {'exempt': exempt});
+  }
+
+  Future<int> deleteAllRetentionExemptMessages(String token) async =>
+      (await _authorizedDelete('/api/admin/retention-exempt-messages', token, body: {'confirm': true}))['deleted'] as int;
+
   Future<List<dynamic>> adminBackups(String token) async =>
       (await _authorizedGet('/api/admin/backups', token))['backups'] as List<dynamic>;
 
