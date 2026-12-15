@@ -16,9 +16,10 @@ import '../services/realtime_service.dart';
 import '../services/realtime_media_service.dart';
 
 class ConversationsScreen extends StatefulWidget {
-  const ConversationsScreen({super.key, required this.session, required this.onLogout});
+  const ConversationsScreen({super.key, required this.session, required this.onLogout, required this.onSettingsTap});
   final AuthSession session;
   final VoidCallback onLogout;
+  final VoidCallback onSettingsTap;
   @override
   State<ConversationsScreen> createState() => _ConversationsScreenState();
 }
@@ -186,6 +187,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     appBar: AppBar(
       title: const Text('استراحتي'),
       actions: [
+        IconButton(tooltip: 'المظهر واللغة', onPressed: widget.onSettingsTap, icon: const Icon(Icons.palette_outlined)),
         IconButton(tooltip: 'ملفي الشخصي والأمان', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileSettingsScreen(session: widget.session, onAccountDeleted: widget.onLogout))), icon: const Icon(Icons.account_circle_outlined)),
         IconButton(tooltip: 'الدعم الفني', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SupportCenterScreen(session: widget.session))), icon: const Icon(Icons.support_agent)),
         IconButton(tooltip: 'الإعلانات', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AnnouncementsScreen(session: widget.session))), icon: const Icon(Icons.campaign_outlined)),
