@@ -7,9 +7,21 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { PrismaClient } from '@prisma/client';
+import multer from 'multer';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, createReadStream } from 'node:fs';
+import path from 'node:path';
 
 const prisma = new PrismaClient();
 const app = express();
+const mediaDir = path.resolve(process.env.MEDIA_DIR ?? './uploads');
+mkdirSync(mediaDir, { recursive: true });
+const allowedMedia = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime', 'application/pdf', 'text/plain', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
+const mediaUpload = multer({
+  storage: multer.diskStorage({ destination: mediaDir, filename: (_req, file, cb) => cb(null, `${randomUUID()}${path.extname(file.originalname).slice(0, 12)}`) }),
+  limits: { fileSize: 50 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => cb(null, allowedMedia.has(file.mimetype))
+});
 const port = Number(process.env.PORT ?? 8080);
 const jwtSecret = process.env.JWT_SECRET;
 
@@ -524,6 +536,55 @@ app.post('/api/conversations/:id/polls/:pollId/vote', authenticate, asyncRoute(a
     throw error;
   }
   return res.json({ success: true });
+}));
+
+
+app.post('/api/conversations/:id/attachments', authenticate, (req, res, next) => {
+  mediaUpload.single('file')(req, res, (error) => {
+    if (error) return res.status(400).json({ error: error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE' ? 'FILE_TOO_LARGE' : 'INVALID_FILE' });
+    next();
+  });
+}, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const membership = await activeMembership(conversationId, req.auth!.userId);
+  if (!membership) {
+    if (req.file) { const fs = await import('node:fs/promises'); await fs.unlink(req.file.path).catch(() => undefined); }
+    return res.status(403).json({ error: 'NOT_A_MEMBER' });
+  }
+  if (membership.isMuted) {
+    if (req.file) { const fs = await import('node:fs/promises'); await fs.unlink(req.file.path).catch(() => undefined); }
+    return res.status(403).json({ error: 'MEMBER_MUTED' });
+  }
+  if (!req.file) return res.status(400).json({ error: 'INVALID_FILE' });
+  const mime = req.file.mimetype;
+  const type = mime.startsWith('image/') ? 'IMAGE' : mime.startsWith('video/') ? 'VIDEO' : 'FILE';
+  const caption = typeof req.body.caption === 'string' ? req.body.caption.trim().slice(0, 1000) : '';
+  const message = await prisma.message.create({
+    data: {
+      conversationId, senderId: req.auth!.userId, type,
+      content: caption || req.file.originalname.slice(0, 255),
+      mediaPath: req.file.filename, mediaName: path.basename(req.file.originalname).slice(0, 255),
+      mediaMimeType: mime, mediaSize: req.file.size
+    },
+    include: { sender: { select: { id: true, publicId: true, displayName: true } } }
+  });
+  await prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+  return res.status(201).json({ message });
+}));
+
+app.get('/api/conversations/:id/media/:filename', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const membership = await activeMembership(conversationId, req.auth!.userId);
+  if (!membership) return res.status(403).json({ error: 'NOT_A_MEMBER' });
+  const filename = path.basename(String(req.params.filename));
+  const media = await prisma.message.findFirst({
+    where: { conversationId, mediaPath: filename, createdAt: { gte: membership.joinedAt } },
+    select: { mediaPath: true, mediaMimeType: true, mediaName: true }
+  });
+  if (!media?.mediaPath) return res.status(404).json({ error: 'MEDIA_NOT_FOUND' });
+  res.setHeader('Content-Type', media.mediaMimeType ?? 'application/octet-stream');
+  res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(media.mediaName ?? 'attachment')}`);
+  return createReadStream(path.join(mediaDir, media.mediaPath)).pipe(res);
 }));
 
 app.get('/api/admin/overview', authenticate, asyncRoute(async (req, res) => {
