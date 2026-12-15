@@ -512,6 +512,16 @@ class _AdminReportsScreenState extends State<_AdminReportsScreen> {
     }
   }
 
+  Future<void> _moderate(String userId, String action) async {
+    try {
+      await _api.adminModerateUser(widget.session.token, userId, action);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تنفيذ الإجراء الإداري وتسجيله.')));
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _setStatus(String id, String status) async {
     try {
       await _api.updateAdminReportStatus(widget.session.token, id, status);
@@ -555,6 +565,13 @@ class _AdminReportsScreenState extends State<_AdminReportsScreen> {
               if ((report['details'] as String? ?? '').isNotEmpty) Text('التفاصيل: ${report['details']}'),
               if (report['message'] is Map) Text('الرسالة: ${(report['message'] as Map)['content'] ?? ''}'),
               const SizedBox(height: 8),
+              Wrap(spacing: 6, runSpacing: 4, children: [
+                ActionChip(label: const Text('تحذير'), onPressed: () => _moderate(target['id'] as String, 'WARN')),
+                ActionChip(label: const Text('تقييد الكتابة'), onPressed: () => _moderate(target['id'] as String, 'RESTRICT_WRITING')),
+                ActionChip(label: const Text('رفع التقييد'), onPressed: () => _moderate(target['id'] as String, 'RESTORE_WRITING')),
+                ActionChip(label: const Text('حظر الحساب'), onPressed: () => _moderate(target['id'] as String, 'BAN')),
+                ActionChip(label: const Text('إعادة التفعيل'), onPressed: () => _moderate(target['id'] as String, 'UNBAN')),
+              ]),
               Row(children: [
                 Expanded(child: Text('الحالة: $status')),
                 DropdownButton<String>(
