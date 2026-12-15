@@ -1521,10 +1521,19 @@ function pttError(res: Response, error: string) {
 
 async function getPttState(conversationId: string) {
   const now = new Date();
+  const expiredSpeakers = await prisma.pttRequest.findMany({
+    where: { conversationId, status: 'GRANTED', expiresAt: { lte: now } },
+    select: { userId: true }
+  });
   await prisma.pttRequest.updateMany({
     where: { conversationId, status: 'GRANTED', expiresAt: { lte: now } },
     data: { status: 'EXPIRED', decidedAt: now }
   });
+  for (const speaker of expiredSpeakers) {
+    io.to(`rtc:PTT:${conversationId}`).emit('rtc:force-stop', {
+      userId: speaker.userId, reason: 'PTT_PERMISSION_EXPIRED'
+    });
+  }
   const [group, global, speakers, queue] = await Promise.all([
     prisma.conversation.findUnique({ where: { id: conversationId },
       select: { pttEnabled: true, pttMode: true, pttDurationSeconds: true } }),
@@ -1735,9 +1744,21 @@ app.delete('/api/conversations/:id/ptt/request', authenticate, asyncRoute(async 
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
   if ('error' in access) return pttError(res, access.error);
+  const active = await prisma.pttRequest.findMany({
+    where: { conversationId, userId: req.auth!.userId, status: 'GRANTED' },
+    select: { userId: true }
+  });
   await prisma.pttRequest.updateMany({
     where: { conversationId, userId: req.auth!.userId, status: { in: ['PENDING', 'GRANTED'] } },
-    data: { status: 'CANCELLED', decidedAt: new Date() }
+    data: { status: 'CANCELLED', decidedAt: new Date(), expiresAt: new Date() }
+  });
+  if (active.length > 0) {
+    io.to(`rtc:PTT:${conversationId}`).emit('rtc:force-stop', {
+      userId: req.auth!.userId, reason: 'PTT_REQUEST_CANCELLED'
+    });
+  }
+  io.to(`conversation:${conversationId}`).emit('ptt:request-updated', {
+    userId: req.auth!.userId, status: 'CANCELLED'
   });
   return res.json({ success: true });
 }));
@@ -1764,6 +1785,10 @@ app.patch('/api/conversations/:id/ptt/requests/:requestId', authenticate, asyncR
       decidedAt: new Date(), decidedById: req.auth!.userId,
       expiresAt: parsed.data.decision === 'GRANT' ? new Date(Date.now() + state.durationSeconds * 1000) : null
     }
+  });
+  io.to(`conversation:${conversationId}`).emit('ptt:request-updated', {
+    requestId: updated.id, userId: updated.userId, status: updated.status,
+    expiresAt: updated.expiresAt
   });
   return res.json({ requestId: updated.id, status: updated.status, expiresAt: updated.expiresAt });
 }));
