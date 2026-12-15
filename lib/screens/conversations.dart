@@ -1918,12 +1918,24 @@ class SupportCenterScreen extends StatefulWidget {
 
 class _SupportCenterScreenState extends State<SupportCenterScreen> {
   final _api = AuthService();
+  final _realtime = AnnouncementRealtimeService();
   List<dynamic> _tickets = [];
   bool _loading = true;
   String? _error;
 
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    _load();
+    _realtime.connect(token: widget.session.token, onSupportMessage: (event) {
+      if (!mounted) return;
+      unawaited(_load());
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('وصل رد أو تحديث جديد من الدعم الفني.')));
+    });
+  }
+
+  @override
+  void dispose() { _realtime.dispose(); super.dispose(); }
 
   Future<void> _load() async {
     try {
