@@ -845,7 +845,7 @@ app.get('/api/conversations/:id/members', authenticate, asyncRoute(async (req, r
   });
   return res.json({ members: members.map((m) => ({
     userId: m.user.id, publicId: m.user.publicId, displayName: m.user.displayName,
-    role: m.role, canPin: m.canPin, joinedAt: m.joinedAt
+    role: m.role, canPin: m.canPin, canPttDirectly: m.canPttDirectly, joinedAt: m.joinedAt
   })) });
 }));
 
