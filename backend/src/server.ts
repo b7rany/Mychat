@@ -1014,6 +1014,43 @@ app.post('/api/conversations/:id/broadcast/stop-speaker', authenticate, asyncRou
   return res.json({ success: true });
 }));
 
+app.patch('/api/admin/media-features', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const parsed = z.object({ imagesEnabled: z.boolean().optional(), videosEnabled: z.boolean().optional(), filesEnabled: z.boolean().optional() })
+    .refine(value => Object.keys(value).length > 0).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const setting = await prisma.globalFeatureSetting.upsert({ where: { id: 'global' }, create: { id: 'global', ...parsed.data }, update: parsed.data });
+  return res.json({ imagesEnabled: setting.imagesEnabled, videosEnabled: setting.videosEnabled, filesEnabled: setting.filesEnabled });
+}));
+
+app.get('/api/conversations/:id/media-settings', authenticate, asyncRoute(async (req, res) => {
+  const id = String(req.params.id);
+  const membership = await activeMembership(id, req.auth!.userId);
+  if (!membership) return res.status(403).json({ error: 'NOT_A_MEMBER' });
+  const [group, global] = await Promise.all([
+    prisma.conversation.findUnique({ where: { id }, select: { imagesEnabled: true, videosEnabled: true, filesEnabled: true } }),
+    prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } })
+  ]);
+  return res.json({
+    imagesEnabled: global?.imagesEnabled !== false && group?.imagesEnabled !== false,
+    videosEnabled: global?.videosEnabled !== false && group?.videosEnabled !== false,
+    filesEnabled: global?.filesEnabled !== false && group?.filesEnabled !== false,
+    group: group
+  });
+}));
+
+app.patch('/api/conversations/:id/media-settings', authenticate, asyncRoute(async (req, res) => {
+  const id = String(req.params.id);
+  const access = await groupMembership(id, req.auth!.userId);
+  if ('error' in access) return pttError(res, access.error);
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const parsed = z.object({ imagesEnabled: z.boolean().optional(), videosEnabled: z.boolean().optional(), filesEnabled: z.boolean().optional() })
+    .refine(value => Object.keys(value).length > 0).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const group = await prisma.conversation.update({ where: { id }, data: parsed.data });
+  return res.json({ imagesEnabled: group.imagesEnabled, videosEnabled: group.videosEnabled, filesEnabled: group.filesEnabled });
+}));
+
 app.get('/api/conversations/:id/group-settings', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
@@ -1565,18 +1602,22 @@ app.post('/api/conversations/:id/attachments', authenticate, (req, res, next) =>
     return res.status(403).json({ error: 'MEMBER_MUTED' });
   }
   if (!req.file) return res.status(400).json({ error: 'INVALID_FILE' });
-  if (req.file.mimetype.startsWith('audio/')) {
-    const [globalSetting, conversation] = await Promise.all([
-      prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } }),
-      prisma.conversation.findUnique({ where: { id: conversationId }, select: { type: true, audioMessagesEnabled: true } })
-    ]);
-    const enabled = globalSetting?.audioMessagesEnabled !== false &&
-      (conversation?.type !== 'GROUP' || conversation.audioMessagesEnabled);
-    if (!enabled) {
-      const fs = await import('node:fs/promises');
-      await fs.unlink(req.file.path).catch(() => undefined);
-      return res.status(403).json({ error: 'AUDIO_MESSAGES_DISABLED' });
-    }
+  const mime = req.file.mimetype;
+  const category = mime.startsWith('image/') ? 'images' : mime.startsWith('video/') ? 'videos' : mime.startsWith('audio/') ? 'audio' : 'files';
+  const [globalSetting, conversation] = await Promise.all([
+    prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } }),
+    prisma.conversation.findUnique({ where: { id: conversationId }, select: { type: true, audioMessagesEnabled: true, imagesEnabled: true, videosEnabled: true, filesEnabled: true } })
+  ]);
+  const globalEnabled = category === 'images' ? globalSetting?.imagesEnabled !== false :
+    category === 'videos' ? globalSetting?.videosEnabled !== false :
+    category === 'audio' ? globalSetting?.audioMessagesEnabled !== false : globalSetting?.filesEnabled !== false;
+  const groupEnabled = conversation?.type !== 'GROUP' || (category === 'images' ? conversation.imagesEnabled :
+    category === 'videos' ? conversation.videosEnabled :
+    category === 'audio' ? conversation.audioMessagesEnabled : conversation.filesEnabled);
+  if (!globalEnabled || !groupEnabled) {
+    const fs = await import('node:fs/promises');
+    await fs.unlink(req.file.path).catch(() => undefined);
+    return res.status(403).json({ error: 'MEDIA_TYPE_DISABLED' });
   }
   const mime = req.file.mimetype;
   const type = mime.startsWith('image/') ? 'IMAGE' : mime.startsWith('video/') ? 'VIDEO' : mime.startsWith('audio/') ? 'AUDIO' : 'FILE';
@@ -1613,6 +1654,9 @@ app.get('/api/features', authenticate, asyncRoute(async (_req, res) => {
   const setting = await prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } });
   return res.json({
     audioMessagesEnabled: setting?.audioMessagesEnabled ?? true,
+    imagesEnabled: setting?.imagesEnabled ?? true,
+    videosEnabled: setting?.videosEnabled ?? true,
+    filesEnabled: setting?.filesEnabled ?? true,
     pttEnabled: setting?.pttEnabled ?? true,
     voiceCallsEnabled: setting?.voiceCallsEnabled ?? true,
     videoCallsEnabled: setting?.videoCallsEnabled ?? true,
