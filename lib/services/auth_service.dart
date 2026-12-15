@@ -341,8 +341,9 @@ class AuthService {
   Future<Map<String, dynamic>> startBroadcast(String token, String groupId) async =>
       _authorizedPost('/api/conversations/$groupId/broadcast/start', token, {});
 
-  Future<void> endBroadcast(String token, String groupId) async =>
-      _authorizedPost('/api/conversations/$groupId/broadcast/end', token, {});
+  Future<void> endBroadcast(String token, String groupId) async {
+    await _authorizedPost('/api/conversations/$groupId/broadcast/end', token, {});
+  }
 
   Future<Map<String, dynamic>> requestBroadcastSpeaker(String token, String groupId) async =>
       _authorizedPost('/api/conversations/$groupId/broadcast/request', token, {});
@@ -350,11 +351,13 @@ class AuthService {
   Future<Map<String, dynamic>> decideBroadcastSpeaker(String token, String groupId, String requestId, String decision) async =>
       _authorizedPatch('/api/conversations/$groupId/broadcast/requests/$requestId', token, {'decision': decision});
 
-  Future<void> stopBroadcastSpeaker(String token, String groupId, String userId) async =>
-      _authorizedPost('/api/conversations/$groupId/broadcast/stop-speaker', token, {'userId': userId});
+  Future<void> stopBroadcastSpeaker(String token, String groupId, String userId) async {
+    await _authorizedPost('/api/conversations/$groupId/broadcast/stop-speaker', token, {'userId': userId});
+  }
 
-  Future<void> stopBroadcastScreenShare(String token, String groupId) async =>
-      _authorizedPost('/api/conversations/$groupId/broadcast/stop-screen', token, {});
+  Future<void> stopBroadcastScreenShare(String token, String groupId) async {
+    await _authorizedPost('/api/conversations/$groupId/broadcast/stop-screen', token, {});
+  }
 
 
 
