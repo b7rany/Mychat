@@ -101,6 +101,12 @@ class AuthService {
       case 'AUDIO_MESSAGES_DISABLED_GLOBALLY':
       case 'AUDIO_MESSAGES_DISABLED':
         return 'الرسائل الصوتية معطلة من مدير التطبيق أو مدير المجموعة.';
+      case 'PRIVATE_GROUP_NOT_FOUND':
+        return 'المجموعة الخاصة غير موجودة أو لم تعد متاحة.';
+      case 'JOIN_REQUEST_PENDING':
+        return 'طلب الانضمام قيد المراجعة بالفعل.';
+      case 'JOIN_REQUEST_NOT_FOUND':
+        return 'طلب الانضمام غير موجود أو تمت معالجته.';
       case 'PUBLIC_GROUP_NOT_FOUND':
         return 'المجموعة العامة غير موجودة أو لم تعد متاحة.';
       case 'USER_NOT_FOUND':
@@ -293,6 +299,18 @@ class AuthService {
 
   Future<void> setAdminAudioEnabled(String token, bool enabled) async {
     await _authorizedPatch('/api/admin/features', token, {'audioMessagesEnabled': enabled});
+  }
+
+  Future<void> requestPrivateGroupJoin(String token, String groupId) async {
+    await _authorizedPost('/api/groups/$groupId/request', token, {});
+  }
+
+  Future<List<dynamic>> groupJoinRequests(String token, String conversationId) async =>
+      (await _authorizedGet('/api/conversations/$conversationId/join-requests', token))['requests'] as List<dynamic>;
+
+  Future<void> decideGroupJoinRequest(String token, String conversationId, String requestId, bool approve) async {
+    await _authorizedPatch('/api/conversations/$conversationId/join-requests/$requestId', token,
+      {'decision': approve ? 'APPROVE' : 'REJECT'});
   }
 
   Future<List<dynamic>> groupMembers(String token, String conversationId) async =>
