@@ -2887,6 +2887,87 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
 }
 
 
+class BlockedUsersScreen extends StatefulWidget {
+  const BlockedUsersScreen({super.key, required this.session});
+  final AuthSession session;
+  @override
+  State<BlockedUsersScreen> createState() => _BlockedUsersScreenState();
+}
+
+class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
+  final AuthService _api = AuthService();
+  List<dynamic> _users = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final users = await _api.blockedUsers(widget.session.token);
+      if (mounted) setState(() { _users = users; _loading = false; });
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _loading = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+  }
+
+  Future<void> _unblock(Map<String, dynamic> user) async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('إلغاء الحظر'),
+        content: Text('هل تريد إلغاء حظر ${user['displayName'] ?? 'هذا العضو'}؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إلغاء الحظر')),
+        ],
+      ),
+    );
+    if (accepted != true) return;
+    try {
+      await _api.unblockUser(widget.session.token, user['userId'] as String);
+      if (mounted) {
+        setState(() => _users.removeWhere((item) => item['userId'] == user['userId']));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إلغاء الحظر.')));
+      }
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('الحسابات المحظورة')),
+    body: _loading
+      ? const Center(child: CircularProgressIndicator())
+      : _users.isEmpty
+        ? const Center(child: Text('لا توجد حسابات محظورة.'))
+        : RefreshIndicator(
+            onRefresh: _load,
+            child: ListView.separated(
+              padding: const EdgeInsets.all(12),
+              itemCount: _users.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (context, index) {
+                final user = Map<String, dynamic>.from(_users[index] as Map);
+                return ListTile(
+                  leading: CircleAvatar(child: Text(user['profileEmoji'] as String? ?? '🙂')),
+                  title: Text(user['displayName'] as String? ?? 'عضو'),
+                  subtitle: Text('المعرف: ${user['publicId'] ?? '---'}'),
+                  trailing: TextButton(onPressed: () => _unblock(user), child: const Text('إلغاء الحظر')),
+                );
+              },
+            ),
+          ),
+  );
+}
+
 class ProfileSettingsScreen extends StatefulWidget {
   const ProfileSettingsScreen({super.key, required this.session, required this.onAccountDeleted});
   final AuthSession session;
@@ -3030,6 +3111,15 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
         const SizedBox(height: 10),
         SizedBox(width: double.infinity, child: FilledButton(onPressed: _saving ? null : _saveProfile, child: const Text('حفظ الملف الشخصي'))),
       ]))),
+      Card(child: ListTile(
+        leading: const Icon(Icons.block_outlined),
+        title: const Text('الحسابات المحظورة'),
+        subtitle: const Text('عرض الحسابات التي حظرتها وإلغاء الحظر عنها.'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.push(context, MaterialPageRoute(
+          builder: (_) => BlockedUsersScreen(session: widget.session),
+        )),
+      )),
       Card(child: ListTile(
         leading: const Icon(Icons.password),
         title: const Text('تغيير كلمة المرور'),
