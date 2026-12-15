@@ -291,11 +291,6 @@ io.on('connection', (socket) => {
         }
       } else if (mode === 'BROADCAST' || mode === 'SCREEN') {
         if (conversation.type !== 'GROUP') { acknowledge?.({ success: false, error: 'GROUP_ONLY' }); return; }
-        const memberState = await prisma.conversationMember.findUnique({
-          where: { conversationId_userId: { conversationId, userId } },
-          select: { role: true }
-        });
-        if (!memberState) { acknowledge?.({ success: false, error: 'NOT_A_MEMBER' }); return; }
         const [group, global] = await Promise.all([
           prisma.conversation.findUnique({ where: { id: conversationId },
             select: { liveBroadcastEnabled: true, screenSharingEnabled: true } }),
@@ -307,16 +302,13 @@ io.on('connection', (socket) => {
         if (!group?.liveBroadcastEnabled || global?.liveBroadcastEnabled === false || !broadcast) {
           acknowledge?.({ success: false, error: 'BROADCAST_UNAVAILABLE' }); return;
         }
-        if (mode === 'BROADCAST' && parsed.data.speaking === true && memberState.role !== 'OWNER') {
+        if (mode === 'BROADCAST' && parsed.data.speaking === true && membership.role !== 'OWNER') {
           const grant = await prisma.broadcastSpeakerRequest.findFirst({
             where: { broadcastId: broadcast.id, userId, status: 'GRANTED' }, select: { id: true }
           });
           if (!grant) { acknowledge?.({ success: false, error: 'BROADCAST_SPEAKER_PERMISSION_REQUIRED' }); return; }
         }
         if (mode === 'SCREEN') {
-          if (parsed.data.speaking === true && memberState.role === 'MEMBER' && !membership.canPin) {
-            acknowledge?.({ success: false, error: 'SCREEN_SHARING_PERMISSION_REQUIRED' }); return;
-          }
           if (!group.screenSharingEnabled || global?.screenSharingEnabled === false) {
             acknowledge?.({ success: false, error: 'SCREEN_SHARING_DISABLED' }); return;
           }
