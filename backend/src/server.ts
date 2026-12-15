@@ -2227,6 +2227,65 @@ app.patch('/api/admin/reports/:id', authenticate, asyncRoute(async (req, res) =>
   return res.json({ report });
 }));
 
+app.get('/api/admin/retention', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const settings = await prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } });
+  const exemptMessages = await prisma.message.findMany({
+    where: { retentionExempted: true },
+    orderBy: { createdAt: 'desc' }, take: 200,
+    select: { id: true, content: true, createdAt: true, conversationId: true, sender: { select: { displayName: true } }, conversation: { select: { title: true, type: true } } }
+  });
+  return res.json({ retentionDays: settings?.messageRetentionDays ?? 0, exemptMessages });
+}));
+
+app.patch('/api/admin/retention', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const parsed = z.object({ days: z.number().int().min(0).max(3650) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const settings = await prisma.globalFeatureSetting.upsert({
+    where: { id: 'global' },
+    create: { id: 'global', messageRetentionDays: parsed.data.days },
+    update: { messageRetentionDays: parsed.data.days }
+  });
+  return res.json({ retentionDays: settings.messageRetentionDays });
+}));
+
+app.patch('/api/admin/messages/:id/retention-exemption', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const parsed = z.object({ exempt: z.boolean() }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const message = await prisma.message.update({
+    where: { id: String(req.params.id) },
+    data: { retentionExempted: parsed.data.exempt },
+    select: { id: true, retentionExempted: true }
+  });
+  return res.json({ message });
+}));
+
+app.delete('/api/admin/retention-exempt-messages', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  if (req.body?.confirm !== true) return res.status(400).json({ error: 'CONFIRMATION_REQUIRED' });
+  const result = await prisma.message.deleteMany({ where: { retentionExempted: true } });
+  return res.json({ deleted: result.count });
+}));
+
+async function runMessageRetentionCleanup() {
+  try {
+    const settings = await prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } });
+    const days = settings?.messageRetentionDays ?? 0;
+    if (days <= 0) return;
+    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const result = await prisma.message.deleteMany({
+      where: {
+        createdAt: { lt: cutoff },
+        retentionExempted: false,
+        pinnedIn: { none: {} }
+      }
+    });
+    if (result.count > 0) console.log(`Retention cleanup removed ${result.count} old messages.`);
+  } catch (error) { console.error('Message retention cleanup failed:', error); }
+}
+
 app.get('/api/admin/backups', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   const backups = readdirSync(backupDir).filter(name => /^esterahaati-[0-9TZ-]+\.json\.gz$/.test(name)).map(filename => ({
@@ -2343,6 +2402,8 @@ async function ensureDailyBackup() {
 }
 void ensureDailyBackup();
 setInterval(() => { void createDatabaseBackup().catch(error => console.error('Automatic backup failed:', error)); }, 24 * 60 * 60 * 1000).unref();
+void runMessageRetentionCleanup();
+setInterval(() => { void runMessageRetentionCleanup(); }, 24 * 60 * 60 * 1000).unref();
 
 httpServer.listen(port, () => {
   console.log(`Esterahti API and realtime gateway listening on port ${port}`);
