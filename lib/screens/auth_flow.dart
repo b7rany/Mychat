@@ -350,6 +350,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
   bool _savingAudio = false;
   bool _savingPtt = false;
   bool _savingCalls = false;
+  Map<String, dynamic>? _health;
+  bool _healthLoading = false;
 
   @override
   void initState() { super.initState(); _load(); }
@@ -359,10 +361,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
       final results = await Future.wait([
         _api.adminOverview(widget.session.token),
         _api.adminFeatures(widget.session.token),
+        _api.adminHealth(widget.session.token),
       ]);
       if (!mounted) return;
       setState(() {
         _data = results[0];
+        _health = results[2];
         _audioEnabled = results[1]['audioMessagesEnabled'] == true;
         _pttEnabled = results[1]['pttEnabled'] != false;
         _voiceCallsEnabled = results[1]['voiceCallsEnabled'] != false;
@@ -377,6 +381,16 @@ class _AdminDashboardState extends State<AdminDashboard> {
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
+  }
+
+  Future<void> _refreshHealth() async {
+    setState(() => _healthLoading = true);
+    try {
+      final value = await _api.adminHealth(widget.session.token);
+      if (mounted) setState(() => _health = value);
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally { if (mounted) setState(() => _healthLoading = false); }
   }
 
   Future<void> _setAudioEnabled(bool value) async {
@@ -411,6 +425,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
         leading: const CircleAvatar(child: Icon(Icons.admin_panel_settings)),
         title: const Text('مدير التطبيق'),
         subtitle: Text(widget.session.username),
+      )),
+      if (_health != null) Card(child: ListTile(
+        leading: Icon(Icons.monitor_heart_outlined, color: _health!['status'] == 'ok' ? Colors.green : Colors.red),
+        title: const Text('حالة الخادم وقاعدة البيانات'),
+        subtitle: Text('الخادم: ${_health!['status']} • قاعدة البيانات: ${_health!['database']} • الاستجابة: ${_health!['databaseResponseMs']} ms\nالذاكرة: ${((((_health!['memory'] as Map?)?['rssBytes']) as num? ?? 0) / (1024 * 1024)).toStringAsFixed(1)} MB • مدة التشغيل: ${_health!['uptimeSeconds']} ثانية'),
+        trailing: IconButton(onPressed: _healthLoading ? null : _refreshHealth, icon: const Icon(Icons.refresh)),
       )),
       if (_data != null) ...[
         _StatCard(label: 'إجمالي الحسابات', value: '${_data!['users'] ?? 0}', icon: Icons.people_outline),
