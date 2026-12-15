@@ -191,6 +191,16 @@ async function evictUserFromConversation(conversationId: string, userId: string)
 
 io.on('connection', (socket) => {
   const userId = socket.data.userId as string;
+  const alreadyOnline = [...io.sockets.sockets.values()].some(client => client.id !== socket.id && client.data.userId === userId);
+  if (!alreadyOnline) {
+    void prisma.conversationMember.findMany({
+      where: { userId, leftAt: null }, select: { conversationId: true }
+    }).then(memberships => {
+      for (const membership of memberships) {
+        io.to(`conversation:${membership.conversationId}`).emit('presence:changed', { userId, online: true });
+      }
+    }).catch(error => console.error('Presence broadcast failed:', error));
+  }
   socket.on('conversation:join', async (conversationId: unknown, acknowledge?: (result: unknown) => void) => {
     if (typeof conversationId !== 'string' || conversationId.length < 1 || conversationId.length > 128) {
       acknowledge?.({ success: false, error: 'INVALID_CONVERSATION' });
@@ -206,8 +216,12 @@ io.on('connection', (socket) => {
       await socket.join(room);
       const user = await prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } });
       io.to(room).emit('presence:changed', { userId, displayName: user?.displayName ?? '', online: true });
-      const roomSockets = await io.in(room).fetchSockets();
-      const onlineIds = [...new Set(roomSockets.map(client => client.data.userId as string).filter(Boolean))];
+      const activeMembers = await prisma.conversationMember.findMany({
+        where: { conversationId, leftAt: null }, select: { userId: true }
+      });
+      const activeIds = new Set(activeMembers.map(member => member.userId));
+      const onlineIds = [...new Set([...io.sockets.sockets.values()]
+        .map(client => client.data.userId as string).filter(id => !!id && activeIds.has(id)))];
       socket.emit('presence:snapshot', { conversationId, userIds: onlineIds });
       acknowledge?.({ success: true });
     } catch {
@@ -381,20 +395,17 @@ io.on('connection', (socket) => {
       });
       io.to(`conversation:${rtcConversationId}`).emit('broadcast:screen-sharer', { userId: null });
     }
-    for (const room of socket.rooms) {
-      if (!room.startsWith('conversation:')) continue;
-      const anotherConnection = [...io.sockets.sockets.values()].some(other =>
-        other.id !== socket.id && other.data.userId === userId && other.rooms.has(room));
-      if (!anotherConnection) io.to(room).emit('presence:changed', { userId, online: false });
-    }
     const otherSession = [...io.sockets.sockets.values()].some(other => other.id !== socket.id && other.data.userId === userId);
     if (!otherSession) {
       const lastSeenAt = new Date();
       await prisma.user.updateMany({ where: { id: userId }, data: { lastSeenAt } });
-      for (const room of socket.rooms) {
-        if (room.startsWith('conversation:')) {
-          io.to(room).emit('presence:changed', { userId, online: false, lastSeenAt: lastSeenAt.toISOString() });
-        }
+      const memberships = await prisma.conversationMember.findMany({
+        where: { userId, leftAt: null }, select: { conversationId: true }
+      });
+      for (const membership of memberships) {
+        io.to(`conversation:${membership.conversationId}`).emit('presence:changed', {
+          userId, online: false, lastSeenAt: lastSeenAt.toISOString()
+        });
       }
     }
   });
