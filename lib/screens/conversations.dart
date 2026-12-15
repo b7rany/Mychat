@@ -678,6 +678,36 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
           }
         }
+        Future<void> controlMember(String userId, String action) async {
+          try {
+            if (action == 'MUTE') {
+              await _api.setPttMemberControls(widget.session.token, widget.conversationId, userId, muted: true);
+            } else if (action == 'UNMUTE') {
+              await _api.setPttMemberControls(widget.session.token, widget.conversationId, userId, muted: false);
+            } else if (action == 'BLOCK_15') {
+              await _api.setPttMemberControls(widget.session.token, widget.conversationId, userId, blockMinutes: 15);
+            } else if (action == 'BLOCK_60') {
+              await _api.setPttMemberControls(widget.session.token, widget.conversationId, userId, blockMinutes: 60);
+            } else if (action == 'UNBLOCK') {
+              await _api.setPttMemberControls(widget.session.token, widget.conversationId, userId, unblock: true);
+            }
+            await load();
+          } on ApiException catch (e) {
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+          }
+        }
+        Widget memberControlMenu(String userId) => PopupMenuButton<String>(
+          tooltip: 'ضوابط الميكروفون',
+          onSelected: (action) => controlMember(userId, action),
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'MUTE', child: Text('كتم اضغط وتحدث')),
+            PopupMenuItem(value: 'UNMUTE', child: Text('إلغاء كتم اضغط وتحدث')),
+            PopupMenuDivider(),
+            PopupMenuItem(value: 'BLOCK_15', child: Text('منع طلب الميكروفون 15 دقيقة')),
+            PopupMenuItem(value: 'BLOCK_60', child: Text('منع طلب الميكروفون ساعة')),
+            PopupMenuItem(value: 'UNBLOCK', child: Text('رفع المنع المؤقت')),
+          ],
+        );
         Future<void> settings() async {
           if (state == null) return;
           bool enabled = state!['groupEnabled'] == true;
@@ -750,8 +780,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 leading: const CircleAvatar(child: Icon(Icons.mic)),
                 title: Text(user['displayName'] as String? ?? 'عضو'),
                 subtitle: Text('ينتهي: ${speaker['expiresAt'] ?? ''}'),
-                trailing: isOwner ? IconButton(tooltip: 'سحب الميكروفون',
-                  onPressed: () => stop(speaker['userId'] as String), icon: const Icon(Icons.mic_off)) : null,
+                trailing: isOwner ? Wrap(spacing: 0, children: [
+                  IconButton(tooltip: 'سحب الميكروفون',
+                    onPressed: () => stop(speaker['userId'] as String), icon: const Icon(Icons.mic_off)),
+                  memberControlMenu(speaker['userId'] as String),
+                ]) : null,
               );
             }),
             const Divider(),
@@ -769,6 +802,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     icon: const Icon(Icons.check_circle_outline)),
                   IconButton(tooltip: 'رفض الطلب', onPressed: () => decide(item['id'] as String, 'REJECT'),
                     icon: const Icon(Icons.cancel_outlined)),
+                  memberControlMenu(item['userId'] as String),
                 ]) : null,
               );
             }),
