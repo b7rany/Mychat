@@ -409,6 +409,7 @@ model MessageMention {
   messageId         String
   mentionedUserId   String
   createdAt         DateTime @default(now())
+  readAt            DateTime?
   message           Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
   mentionedUser     User     @relation(fields: [mentionedUserId], references: [id], onDelete: Cascade)
   @@unique([messageId, mentionedUserId])
