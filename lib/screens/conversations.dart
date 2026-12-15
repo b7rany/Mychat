@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import '../services/auth_service.dart';
@@ -268,6 +269,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Timer? _typingTimer;
   String? _typingName;
   bool _typingSent = false;
+  bool _incomingCallDialogOpen = false;
   bool _sending = false;
   bool _recording = false;
   bool _groupAudioEnabled = true;
@@ -301,6 +303,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         setState(() => _typingName = event['typing'] == true
           ? (event['displayName'] as String? ?? 'عضو') : null);
       },
+      onIncomingCall: _handleIncomingCall,
     );
     if (widget.isGroup) { _loadPins(); _loadPolls(); _loadAudioSettings(); }
     _timer = Timer.periodic(const Duration(seconds: 4), (_) => _load(silent: true));
@@ -316,6 +319,38 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     _recorder.dispose();
     _audioPlayer.dispose();
     super.dispose();
+  }
+
+  Future<void> _handleIncomingCall(Map<String, dynamic> event) async {
+    if (!mounted || widget.isGroup || _incomingCallDialogOpen ||
+        event['callerId'] == widget.session.userId) return;
+    final mode = event['mode'] as String?;
+    if (mode != 'CALL_AUDIO' && mode != 'CALL_VIDEO') return;
+    _incomingCallDialogOpen = true;
+    final accepted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: Text(mode == 'CALL_VIDEO' ? 'مكالمة فيديو واردة' : 'مكالمة صوتية واردة'),
+        content: const Text('يريد أحد الأعضاء بدء مكالمة معك.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رفض')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('قبول')),
+        ],
+      ),
+    );
+    _incomingCallDialogOpen = false;
+    if (accepted == true && mounted) {
+      await _openPrivateCall(mode);
+    }
+  }
+
+  Future<void> _openPrivateCall(String mode) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => PrivateCallScreen(
+      session: widget.session,
+      conversationId: widget.conversationId,
+      mode: mode,
+    )));
   }
 
   Future<void> _load({bool silent = false}) async {
@@ -1220,6 +1255,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         tooltip: _groupAudioEnabled ? 'تعطيل الرسائل الصوتية' : 'تفعيل الرسائل الصوتية',
         onPressed: _toggleGroupAudio,
         icon: Icon(_groupAudioEnabled ? Icons.mic : Icons.mic_off)),
+      if (!widget.isGroup) IconButton(
+        tooltip: 'مكالمة صوتية',
+        onPressed: () => _openPrivateCall('CALL_AUDIO'),
+        icon: const Icon(Icons.call)),
+      if (!widget.isGroup) IconButton(
+        tooltip: 'مكالمة فيديو',
+        onPressed: () => _openPrivateCall('CALL_VIDEO'),
+        icon: const Icon(Icons.videocam_outlined)),
       if (widget.isGroup) IconButton(tooltip: 'الاستطلاعات', onPressed: _showPolls, icon: const Icon(Icons.poll_outlined)),
       if (widget.isGroup) IconButton(tooltip: 'اضغط وتحدث', onPressed: _showPttPanel, icon: const Icon(Icons.record_voice_over_outlined)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'إعدادات المجموعة', onPressed: _manageGroupSettings, icon: const Icon(Icons.tune)),
@@ -1450,5 +1493,127 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
         },
       ),
     ),
+  );
+}
+
+
+class PrivateCallScreen extends StatefulWidget {
+  const PrivateCallScreen({
+    super.key,
+    required this.session,
+    required this.conversationId,
+    required this.mode,
+  });
+
+  final AuthSession session;
+  final String conversationId;
+  final String mode;
+
+  @override
+  State<PrivateCallScreen> createState() => _PrivateCallScreenState();
+}
+
+class _PrivateCallScreenState extends State<PrivateCallScreen> {
+  final RealtimeMediaService _media = RealtimeMediaService();
+  final RTCVideoRenderer _localRenderer = RTCVideoRenderer();
+  final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
+  bool _ready = false;
+  bool _connected = false;
+  bool _ending = false;
+  String? _error;
+
+  bool get _video => widget.mode == 'CALL_VIDEO';
+
+  @override
+  void initState() {
+    super.initState();
+    _startCall();
+  }
+
+  Future<void> _startCall() async {
+    try {
+      if (_video) {
+        await _localRenderer.initialize();
+        await _remoteRenderer.initialize();
+      }
+      await _media.join(
+        token: widget.session.token,
+        conversationId: widget.conversationId,
+        userId: widget.session.userId,
+        mode: widget.mode,
+        speaking: true,
+        onRemoteStream: (_, stream) {
+          if (!mounted) return;
+          if (_video) _remoteRenderer.srcObject = stream;
+          setState(() => _connected = true);
+        },
+        onPeerLeft: (_) {
+          if (mounted) setState(() => _connected = false);
+        },
+        onError: (message) {
+          if (mounted) setState(() => _error = message);
+        },
+      );
+      if (_video && _media.localStream != null) {
+        _localRenderer.srcObject = _media.localStream;
+      }
+      if (mounted) setState(() => _ready = true);
+    } catch (error) {
+      if (mounted) setState(() { _ready = true; _error = 'تعذر بدء المكالمة: $error'; });
+    }
+  }
+
+  Future<void> _endCall() async {
+    if (_ending) return;
+    _ending = true;
+    await _media.leave();
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  void dispose() {
+    unawaited(_media.dispose());
+    if (_video) {
+      unawaited(_localRenderer.dispose());
+      unawaited(_remoteRenderer.dispose());
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(_video ? 'مكالمة فيديو' : 'مكالمة صوتية'),
+      automaticallyImplyLeading: false,
+      actions: [
+        IconButton(tooltip: 'إنهاء المكالمة', onPressed: _endCall,
+          icon: const Icon(Icons.call_end, color: Colors.red)),
+      ],
+    ),
+    body: Stack(children: [
+      Positioned.fill(
+        child: _video && _connected
+          ? RTCVideoView(_remoteRenderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
+          : Container(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                CircleAvatar(radius: 48, child: Icon(_video ? Icons.videocam : Icons.person, size: 48)),
+                const SizedBox(height: 16),
+                Text(_connected ? 'متصل' : 'بانتظار الطرف الآخر...', style: Theme.of(context).textTheme.titleMedium),
+                if (!_ready) const Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()),
+                if (_error != null) Padding(padding: const EdgeInsets.all(16), child: Text(_error!, textAlign: TextAlign.center)),
+              ])),
+            ),
+      ),
+      if (_video && _ready)
+        Positioned(
+          right: 16, bottom: 20, width: 112, height: 160,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: RTCVideoView(_localRenderer, mirror: true,
+              objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
+          ),
+        ),
+    ]),
   );
 }
