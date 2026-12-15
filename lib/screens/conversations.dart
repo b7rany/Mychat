@@ -953,7 +953,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           await media.setMicrophoneEnabled(false);
           transmitting = false;
         }
-        if ((!wasSpeaking && isSpeaking) || (widget.myRole == 'OWNER' && nextQueue.length > previousQueue.length)) {
+        final wasQueued = previousQueue.any((v) => (v as Map<String, dynamic>)['userId'] == widget.session.userId);
+        final isQueued = nextQueue.any((v) => (v as Map<String, dynamic>)['userId'] == widget.session.userId);
+        if ((!wasSpeaking && isSpeaking) ||
+            (wasSpeaking && !isSpeaking) ||
+            (wasQueued && !isQueued && !isSpeaking) ||
+            (widget.myRole == 'OWNER' && nextQueue.length > previousQueue.length)) {
           await SystemSound.play(SystemSoundType.alert);
         }
         if (mounted) refresh(() { state = value; busy = false; });
