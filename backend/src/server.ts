@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { PrismaClient } from '@prisma/client';
 import multer from 'multer';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
-import { mkdirSync, createReadStream, readdirSync, readFileSync, writeFileSync, statSync, cpSync } from 'node:fs';
+import { mkdirSync, createReadStream, readdirSync, readFileSync, writeFileSync, statSync, cpSync, existsSync } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import os from 'node:os';
@@ -125,7 +125,7 @@ async function restoreDatabaseBackup(filename: string) {
     await insert(tx.messageMention, 'messageMentions');
   }, { timeout: 120000 });
   const mediaBackup = path.join(backupDir, filename + '.media');
-  if (require('node:fs').existsSync(mediaBackup)) cpSync(mediaBackup, mediaDir, { recursive: true, force: true });
+  if (existsSync(mediaBackup)) cpSync(mediaBackup, mediaDir, { recursive: true, force: true });
 }
 
 const mediaUpload = multer({
