@@ -29,6 +29,9 @@ jobs:
       - name: Generate Android platform files
         run: flutter create --platforms=android --project-name esterahaati .
 
+      - name: Add microphone permission
+        run: sed -i '/<application/i\    <uses-permission android:name="android.permission.RECORD_AUDIO" />' android/app/src/main/AndroidManifest.xml
+
       - name: Install dependencies
         run: flutter pub get
 
