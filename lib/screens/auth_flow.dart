@@ -466,6 +466,14 @@ class _AdminDashboardState extends State<AdminDashboard> {
       Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.video_library)), title: const Text('إرسال الفيديو'), value: _videosEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(videos: v))),
       Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.attach_file)), title: const Text('إرسال الملفات والمستندات'), value: _filesEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(files: v))),
       Card(child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.support_agent)),
+        title: const Text('طلبات الدعم الفني'),
+        subtitle: const Text('متابعة شكاوى واقتراحات الأعضاء والرد عليها.'),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => Navigator.push(context, MaterialPageRoute(
+          builder: (_) => _AdminSupportScreen(session: widget.session))),
+      )),
+      Card(child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.flag_outlined)),
         title: const Text('مراجعة بلاغات الأعضاء'),
         subtitle: const Text('عرض البلاغات وتحديث حالتها ومتابعتها.'),
@@ -483,6 +491,113 @@ class _AdminDashboardState extends State<AdminDashboard> {
         onChanged: _savingPtt ? null : _setPttEnabled,
       )),
     ]),
+  );
+}
+
+class _AdminSupportScreen extends StatefulWidget {
+  const _AdminSupportScreen({required this.session});
+  final AuthSession session;
+  @override
+  State<_AdminSupportScreen> createState() => _AdminSupportScreenState();
+}
+
+class _AdminSupportScreenState extends State<_AdminSupportScreen> {
+  final _api = AuthService();
+  List<dynamic> _tickets = [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    try {
+      final items = await _api.adminSupportTickets(widget.session.token);
+      if (mounted) setState(() { _tickets = items; _loading = false; _error = null; });
+    } on ApiException catch (e) {
+      if (mounted) setState(() { _loading = false; _error = e.message; });
+    }
+  }
+
+  Future<void> _open(Map<String, dynamic> ticket) async {
+    final controller = TextEditingController();
+    List<dynamic> messages = [];
+    try { messages = await _api.adminSupportMessages(widget.session.token, ticket['id'] as String); }
+    on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context, isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) => Padding(
+        padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+        child: SizedBox(height: MediaQuery.of(ctx).size.height * .7, child: Column(children: [
+          Text(ticket['subject'] as String? ?? 'طلب دعم', style: Theme.of(ctx).textTheme.titleLarge),
+          Expanded(child: ListView(children: messages.map((raw) {
+            final item = Map<String, dynamic>.from(raw as Map);
+            final sender = Map<String, dynamic>.from(item['sender'] as Map);
+            return Align(alignment: sender['role'] == 'ADMIN' ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+              child: Card(child: Padding(padding: const EdgeInsets.all(10), child: Text('${sender['displayName']}: ${item['content']}'))));
+          }).toList())),
+          Row(children: [
+            Expanded(child: TextField(controller: controller, decoration: const InputDecoration(hintText: 'اكتب رد الإدارة...'))),
+            IconButton(icon: const Icon(Icons.send), onPressed: () async {
+              final value = controller.text.trim(); if (value.isEmpty) return;
+              try {
+                await _api.adminReplySupport(widget.session.token, ticket['id'] as String, value);
+                controller.clear();
+                final updated = await _api.adminSupportMessages(widget.session.token, ticket['id'] as String);
+                setSheet(() => messages = updated);
+                await _load();
+              } on ApiException catch (e) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+              }
+            }),
+          ]),
+          DropdownButton<String>(
+            value: (ticket['status'] as String?) ?? 'NEW',
+            items: const [
+              DropdownMenuItem(value: 'NEW', child: Text('جديد')),
+              DropdownMenuItem(value: 'IN_PROGRESS', child: Text('قيد المعالجة')),
+              DropdownMenuItem(value: 'REPLIED', child: Text('تم الرد')),
+              DropdownMenuItem(value: 'CLOSED', child: Text('مغلق')),
+            ],
+            onChanged: (value) async {
+              if (value == null) return;
+              try {
+                await _api.setAdminSupportTicketStatus(widget.session.token, ticket['id'] as String, value);
+                await _load();
+                if (mounted) Navigator.pop(ctx);
+              } on ApiException catch (e) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+              }
+            },
+          ),
+        ])),
+      )),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('طلبات الدعم الفني'), actions: [
+      IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+    ]),
+    body: _loading ? const Center(child: CircularProgressIndicator())
+      : _error != null ? Center(child: Text(_error!))
+      : _tickets.isEmpty ? const Center(child: Text('لا توجد طلبات دعم.'))
+      : ListView.builder(itemCount: _tickets.length, itemBuilder: (context, index) {
+        final ticket = Map<String, dynamic>.from(_tickets[index] as Map);
+        final user = Map<String, dynamic>.from(ticket['user'] as Map);
+        return Card(child: ListTile(
+          leading: const CircleAvatar(child: Icon(Icons.support_agent)),
+          title: Text(ticket['subject'] as String? ?? 'طلب دعم'),
+          subtitle: Text('${user['displayName'] ?? 'عضو'} • ${ticket['status'] ?? 'NEW'}'),
+          trailing: const Icon(Icons.chevron_left),
+          onTap: () => _open(ticket),
+        ));
+      }),
   );
 }
 
