@@ -1502,6 +1502,57 @@ app.patch('/api/conversations/:id/audio-settings', authenticate, asyncRoute(asyn
   return res.json({ success: true, enabled: conversation.audioMessagesEnabled });
 }));
 
+app.get('/api/announcements', authenticate, asyncRoute(async (req, res) => {
+  const memberships = await prisma.conversationMember.findMany({
+    where: { userId: req.auth!.userId, leftAt: null }, select: { conversationId: true }
+  });
+  const groupIds = memberships.map(item => item.conversationId);
+  const announcements = await prisma.announcement.findMany({
+    where: {
+      isActive: true,
+      OR: [{ audience: 'ALL', conversationId: null }, { audience: 'GROUP', conversationId: { in: groupIds } }]
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 100,
+    include: { createdBy: { select: { displayName: true } }, conversation: { select: { title: true } } }
+  });
+  return res.json({ announcements });
+}));
+
+app.post('/api/admin/announcements', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const parsed = z.object({
+    title: z.string().trim().min(3).max(120),
+    body: z.string().trim().min(3).max(4000),
+    audience: z.enum(['ALL', 'GROUP']),
+    conversationId: z.string().min(1).optional()
+  }).safeParse(req.body);
+  if (!parsed.success || (parsed.success && parsed.data.audience === 'GROUP' && !parsed.data.conversationId)) {
+    return res.status(400).json({ error: 'INVALID_INPUT' });
+  }
+  if (parsed.data.audience === 'GROUP') {
+    const group = await prisma.conversation.findUnique({ where: { id: parsed.data.conversationId! }, select: { type: true } });
+    if (group?.type !== 'GROUP') return res.status(404).json({ error: 'GROUP_NOT_FOUND' });
+  }
+  const announcement = await prisma.announcement.create({
+    data: { ...parsed.data, createdById: req.auth.userId },
+    select: { id: true, title: true, body: true, audience: true, conversationId: true, createdAt: true }
+  });
+  return res.status(201).json({ announcement });
+}));
+
+app.get('/api/admin/announcements', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const announcements = await prisma.announcement.findMany({ orderBy: { createdAt: 'desc' }, take: 100 });
+  return res.json({ announcements });
+}));
+
+app.delete('/api/admin/announcements/:id', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  await prisma.announcement.update({ where: { id: String(req.params.id) }, data: { isActive: false } });
+  return res.json({ success: true });
+}));
+
 app.post('/api/support/tickets', authenticate, asyncRoute(async (req, res) => {
   const parsed = z.object({
     subject: z.string().trim().min(3).max(120),
