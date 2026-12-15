@@ -440,6 +440,15 @@ class _AdminDashboardState extends State<AdminDashboard> {
       if (_data != null) ...[
         _StatCard(label: 'إجمالي الحسابات', value: '${_data!['users'] ?? 0}', icon: Icons.people_outline),
         _StatCard(label: 'الحسابات النشطة', value: '${_data!['activeUsers'] ?? 0}', icon: Icons.verified_user_outlined),
+        _StatCard(label: 'المجموعات النشطة', value: '${_data!['groups'] ?? 0}', icon: Icons.groups_outlined),
+        _StatCard(label: 'إجمالي الرسائل', value: '${_data!['messages'] ?? 0}', icon: Icons.chat_bubble_outline),
+        _StatCard(label: 'البثوث المباشرة النشطة', value: '${_data!['activeBroadcasts'] ?? 0}', icon: Icons.podcasts),
+        _StatCard(label: 'حسابات جديدة اليوم', value: '${((_data!['periods'] as Map?)?['today'] as Map?)?['newUsers'] ?? 0}', icon: Icons.person_add_alt_1),
+        _StatCard(label: 'رسائل اليوم', value: '${((_data!['periods'] as Map?)?['today'] as Map?)?['messages'] ?? 0}', icon: Icons.today),
+        _StatCard(label: 'حسابات جديدة خلال 7 أيام', value: '${((_data!['periods'] as Map?)?['last7Days'] as Map?)?['newUsers'] ?? 0}', icon: Icons.calendar_view_week),
+        _StatCard(label: 'رسائل آخر 7 أيام', value: '${((_data!['periods'] as Map?)?['last7Days'] as Map?)?['messages'] ?? 0}', icon: Icons.forum_outlined),
+        _StatCard(label: 'حسابات جديدة هذا الشهر', value: '${((_data!['periods'] as Map?)?['thisMonth'] as Map?)?['newUsers'] ?? 0}', icon: Icons.calendar_month),
+        _StatCard(label: 'رسائل هذا الشهر', value: '${((_data!['periods'] as Map?)?['thisMonth'] as Map?)?['messages'] ?? 0}', icon: Icons.mark_chat_read_outlined),
       ] else if (_error != null) Text(_error!) else const Center(child: CircularProgressIndicator()),
       const Padding(
         padding: EdgeInsets.only(top: 20, bottom: 8),
