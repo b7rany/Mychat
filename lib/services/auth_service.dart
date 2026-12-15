@@ -13,6 +13,7 @@ class ApiException implements Exception {
 class AuthSession {
   const AuthSession({
     required this.token,
+    required this.userId,
     required this.username,
     required this.displayName,
     required this.role,
@@ -21,6 +22,7 @@ class AuthSession {
   });
 
   final String token;
+  final String userId;
   final String username;
   final String displayName;
   final String role;
@@ -33,6 +35,7 @@ class AuthSession {
     final user = json['user'] as Map<String, dynamic>? ?? {};
     return AuthSession(
       token: json['token'] as String,
+      userId: user['id'] as String,
       username: user['username'] as String? ?? '',
       displayName: user['displayName'] as String? ?? '',
       role: user['role'] as String? ?? 'MEMBER',
