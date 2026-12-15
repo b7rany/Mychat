@@ -113,6 +113,20 @@ class RealtimeMediaService {
       await setMicrophoneEnabled(false);
       onError('PTT_FORCE_STOP');
     });
+    socket.on('broadcast:force-stop', (dynamic raw) async {
+      if (raw is! Map || raw['userId']?.toString() != _userId) return;
+      await setMicrophoneEnabled(false);
+      onError('BROADCAST_FORCE_STOP');
+    });
+    socket.on('screen:force-stop', (dynamic raw) async {
+      if (raw is! Map || raw['userId']?.toString() != _userId) return;
+      await leave();
+      onError('SCREEN_FORCE_STOP');
+    });
+    socket.on('broadcast:ended', (_) async {
+      await setMicrophoneEnabled(false);
+      onError('BROADCAST_ENDED');
+    });
     socket.on('rtc:signal', (dynamic raw) async {
       if (raw is! Map || _disposed) return;
       final from = raw['fromUserId']?.toString();
