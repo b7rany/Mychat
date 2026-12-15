@@ -1890,7 +1890,7 @@ app.post('/api/reports', authenticate, asyncRoute(async (req, res) => {
       reason: data.reason,
       details: data.details
     },
-    select: { id: true, status: true, createdAt: true }
+    select: { id: true, status: true, reason: true, createdAt: true }
   });
   const admins = await prisma.user.findMany({ where: { role: 'ADMIN', isActive: true }, select: { id: true } });
   const eventPayload = { reportId: report.id, reason: report.reason, createdAt: report.createdAt };
