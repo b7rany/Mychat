@@ -446,6 +446,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       _mediaCacheDirectory = directory.path;
     });
     if (_autoDownloadMedia) {
+      await _load(silent: true);
       for (final raw in _messages) {
         unawaited(_cacheAttachment(Map<String, dynamic>.from(raw as Map)));
       }
@@ -1757,7 +1758,7 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
               role == 'OWNER' ? 'مدير المجموعة' : role == 'MODERATOR'
                 ? (member['canPin'] == true ? 'مشرف • يستطيع تثبيت الرسائل' : 'مشرف')
                 : (member['canPttDirectly'] == true ? 'عضو • تحدث مباشر' : 'عضو'),
-              _onlineIds.contains(member['userId']) ? 'متصل الآن' : 'غير متصل',
+              _onlineIds.contains(member['userId']) ? 'يشاهد المحادثة الآن' : 'غير متصل',
             ].join(' • ')),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.circle, size: 9, color: _onlineIds.contains(member['userId']) ? Colors.green : Colors.grey),
