@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { PrismaClient } from '@prisma/client';
 import multer from 'multer';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
-import { mkdirSync, createReadStream, readdirSync, readFileSync, writeFileSync, statSync, cpSync, existsSync } from 'node:fs';
+import { mkdirSync, createReadStream, readdirSync, readFileSync, writeFileSync, statSync, cpSync, existsSync, statfsSync } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import os from 'node:os';
@@ -2448,6 +2448,11 @@ app.get('/api/admin/health', authenticate, asyncRoute(async (req, res) => {
   const dbStarted = Date.now();
   try { await prisma.$queryRaw`SELECT 1`; } catch { database = 'error'; }
   const memory = process.memoryUsage();
+  let disk: { totalBytes: number; freeBytes: number } | null = null;
+  try {
+    const stats = statfsSync(backupDir);
+    disk = { totalBytes: stats.blocks * stats.bsize, freeBytes: stats.bavail * stats.bsize };
+  } catch { disk = null; }
   return res.json({
     status: database === 'ok' ? 'ok' : 'degraded',
     database,
@@ -2455,6 +2460,7 @@ app.get('/api/admin/health', authenticate, asyncRoute(async (req, res) => {
     uptimeSeconds: Math.floor(process.uptime()),
     startedAt,
     memory: { rssBytes: memory.rss, heapUsedBytes: memory.heapUsed, heapTotalBytes: memory.heapTotal },
+    disk,
     cpu: { cores: os.cpus().length, loadAverage: os.loadavg() },
     platform: process.platform,
     nodeVersion: process.version,
