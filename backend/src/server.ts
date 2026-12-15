@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import { createServer } from 'node:http';
+import { Server as SocketIOServer } from 'socket.io';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -36,6 +38,69 @@ app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHe
 
 type TokenPayload = { userId: string; role: 'MEMBER' | 'ADMIN' };
 type AuthRequest = Request & { auth?: TokenPayload };
+
+const httpServer = createServer(app);
+const io = new SocketIOServer(httpServer, {
+  cors: { origin: process.env.CORS_ORIGIN?.split(',') ?? '*' },
+  transports: ['websocket', 'polling']
+});
+io.use((socket, next) => {
+  const token = socket.handshake.auth?.token;
+  if (typeof token !== 'string' || !token) return next(new Error('AUTH_REQUIRED'));
+  try {
+    const payload = jwt.verify(token, jwtSecret!) as TokenPayload;
+    socket.data.userId = payload.userId;
+    socket.data.role = payload.role;
+    next();
+  } catch {
+    next(new Error('INVALID_TOKEN'));
+  }
+});
+io.on('connection', (socket) => {
+  const userId = socket.data.userId as string;
+  socket.on('conversation:join', async (conversationId: unknown, acknowledge?: (result: unknown) => void) => {
+    if (typeof conversationId !== 'string' || conversationId.length < 1 || conversationId.length > 128) {
+      acknowledge?.({ success: false, error: 'INVALID_CONVERSATION' });
+      return;
+    }
+    try {
+      const membership = await activeMembership(conversationId, userId);
+      if (!membership) {
+        acknowledge?.({ success: false, error: 'NOT_A_MEMBER' });
+        return;
+      }
+      const room = `conversation:${conversationId}`;
+      await socket.join(room);
+      const user = await prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } });
+      io.to(room).emit('presence:changed', { userId, displayName: user?.displayName ?? '', online: true });
+      acknowledge?.({ success: true });
+    } catch {
+      acknowledge?.({ success: false, error: 'JOIN_FAILED' });
+    }
+  });
+  socket.on('typing:start', async (conversationId: unknown) => {
+    if (typeof conversationId !== 'string') return;
+    const room = `conversation:${conversationId}`;
+    if (!socket.rooms.has(room)) return;
+    const membership = await activeMembership(conversationId, userId);
+    if (!membership) { await socket.leave(room); return; }
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } });
+    socket.to(room).emit('typing:update', { conversationId, userId, displayName: user?.displayName ?? '', typing: true });
+  });
+  socket.on('typing:stop', (conversationId: unknown) => {
+    if (typeof conversationId !== 'string') return;
+    const room = `conversation:${conversationId}`;
+    if (socket.rooms.has(room)) socket.to(room).emit('typing:update', { conversationId, userId, typing: false });
+  });
+  socket.on('disconnect', () => {
+    for (const room of socket.rooms) {
+      if (!room.startsWith('conversation:')) continue;
+      const anotherConnection = [...io.sockets.sockets.values()].some(other =>
+        other.id !== socket.id && other.data.userId === userId && other.rooms.has(room));
+      if (!anotherConnection) io.to(room).emit('presence:changed', { userId, online: false });
+    }
+  });
+});
 
 function asyncRoute(handler: (req: AuthRequest, res: Response) => Promise<unknown>) {
   return (req: AuthRequest, res: Response, next: NextFunction) => {
@@ -516,6 +581,7 @@ app.post('/api/conversations/:id/messages', authenticate, asyncRoute(async (req,
     include: { sender: { select: { id: true, publicId: true, displayName: true } } }
   });
   await prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+  io.to(`conversation:${conversationId}`).emit('message:new', message);
   return res.status(201).json({ message });
 }));
 
@@ -532,6 +598,9 @@ app.post('/api/conversations/:id/read', authenticate, asyncRoute(async (req, res
   await prisma.messageRead.createMany({
     data: visibleMessages.map((message) => ({ messageId: message.id, userId: req.auth!.userId })),
     skipDuplicates: true
+  });
+  io.to(`conversation:${conversationId}`).emit('messages:read', {
+    userId: req.auth!.userId, messageIds: visibleMessages.map(message => message.id)
   });
   return res.json({ success: true, marked: visibleMessages.length });
 }));
@@ -1163,9 +1232,9 @@ app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   return res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
 });
 
-app.listen(port, () => {
-  console.log(`Esterahti API listening on port ${port}`);
+httpServer.listen(port, () => {
+  console.log(`Esterahti API and realtime gateway listening on port ${port}`);
 });
 
-process.on('SIGINT', async () => { await prisma.$disconnect(); process.exit(0); });
-process.on('SIGTERM', async () => { await prisma.$disconnect(); process.exit(0); });
+process.on('SIGINT', async () => { await new Promise<void>(resolve => httpServer.close(() => resolve())); await prisma.$disconnect(); process.exit(0); });
+process.on('SIGTERM', async () => { await new Promise<void>(resolve => httpServer.close(() => resolve())); await prisma.$disconnect(); process.exit(0); });
