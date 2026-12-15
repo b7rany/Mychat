@@ -517,6 +517,9 @@ class AuthService {
     'details': details,
   });
 
+  Future<List<dynamic>> blockedUsers(String token) async =>
+      (await _authorizedGet('/api/users/blocked', token))['users'] as List<dynamic>;
+
   Future<Map<String, dynamic>> userBlockStatus(String token, String userId) async =>
       _authorizedGet('/api/users/$userId/block-status', token);
 
