@@ -1545,6 +1545,19 @@ app.patch('/api/admin/ptt', authenticate, asyncRoute(async (req, res) => {
     where: { id: 'global' }, create: { id: 'global', pttEnabled: parsed.data.enabled },
     update: { pttEnabled: parsed.data.enabled }
   });
+  if (!parsed.data.enabled) {
+    const active = await prisma.pttRequest.findMany({
+      where: { status: { in: ['PENDING', 'GRANTED'] } },
+      select: { conversationId: true, userId: true }
+    });
+    await prisma.pttRequest.updateMany({
+      where: { status: { in: ['PENDING', 'GRANTED'] } },
+      data: { status: 'REVOKED', decidedAt: new Date(), expiresAt: new Date() }
+    });
+    for (const session of active) {
+      io.to(`rtc:PTT:${session.conversationId}`).emit('rtc:force-stop', { userId: session.userId });
+    }
+  }
   return res.json({ enabled: setting.pttEnabled });
 }));
 
