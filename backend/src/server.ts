@@ -351,6 +351,24 @@ async function groupMembership(conversationId: string, userId: string) {
   return { conversation, membership };
 }
 
+app.patch('/api/conversations/:id/audio-settings', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({ enabled: z.boolean() }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const globalSetting = await prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } });
+  if (parsed.data.enabled && globalSetting?.audioMessagesEnabled === false) {
+    return res.status(403).json({ error: 'AUDIO_MESSAGES_DISABLED_GLOBALLY' });
+  }
+  const conversation = await prisma.conversation.update({
+    where: { id: conversationId }, data: { audioMessagesEnabled: parsed.data.enabled },
+    select: { audioMessagesEnabled: true }
+  });
+  return res.json({ success: true, enabled: conversation.audioMessagesEnabled });
+}));
+
 app.get('/api/conversations/:id/members', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
@@ -562,6 +580,19 @@ app.post('/api/conversations/:id/attachments', authenticate, (req, res, next) =>
     return res.status(403).json({ error: 'MEMBER_MUTED' });
   }
   if (!req.file) return res.status(400).json({ error: 'INVALID_FILE' });
+  if (req.file.mimetype.startsWith('audio/')) {
+    const [globalSetting, conversation] = await Promise.all([
+      prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } }),
+      prisma.conversation.findUnique({ where: { id: conversationId }, select: { type: true, audioMessagesEnabled: true } })
+    ]);
+    const enabled = globalSetting?.audioMessagesEnabled !== false &&
+      (conversation?.type !== 'GROUP' || conversation.audioMessagesEnabled);
+    if (!enabled) {
+      const fs = await import('node:fs/promises');
+      await fs.unlink(req.file.path).catch(() => undefined);
+      return res.status(403).json({ error: 'AUDIO_MESSAGES_DISABLED' });
+    }
+  }
   const mime = req.file.mimetype;
   const type = mime.startsWith('image/') ? 'IMAGE' : mime.startsWith('video/') ? 'VIDEO' : mime.startsWith('audio/') ? 'AUDIO' : 'FILE';
   const caption = typeof req.body.caption === 'string' ? req.body.caption.trim().slice(0, 1000) : '';
@@ -591,6 +622,23 @@ app.get('/api/conversations/:id/media/:filename', authenticate, asyncRoute(async
   res.setHeader('Content-Type', media.mediaMimeType ?? 'application/octet-stream');
   res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(media.mediaName ?? 'attachment')}`);
   return createReadStream(path.join(mediaDir, media.mediaPath)).pipe(res);
+}));
+
+app.get('/api/features', authenticate, asyncRoute(async (_req, res) => {
+  const setting = await prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } });
+  return res.json({ audioMessagesEnabled: setting?.audioMessagesEnabled ?? true });
+}));
+
+app.patch('/api/admin/features', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const parsed = z.object({ audioMessagesEnabled: z.boolean() }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const setting = await prisma.globalFeatureSetting.upsert({
+    where: { id: 'global' },
+    create: { id: 'global', audioMessagesEnabled: parsed.data.audioMessagesEnabled },
+    update: { audioMessagesEnabled: parsed.data.audioMessagesEnabled }
+  });
+  return res.json({ success: true, audioMessagesEnabled: setting.audioMessagesEnabled });
 }));
 
 app.get('/api/admin/overview', authenticate, asyncRoute(async (req, res) => {
