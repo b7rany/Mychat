@@ -240,7 +240,7 @@ app.post('/api/conversations/groups', authenticate, asyncRoute(async (req, res) 
 app.post('/api/conversations/:id/members', authenticate, asyncRoute(async (req, res) => {
   const parsed = z.object({ publicId: z.string().regex(/^\\d{3}$/) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
-  const conversationId = req.params.id;
+  const conversationId = String(req.params.id);
   const actor = await activeMembership(conversationId, req.auth!.userId);
   if (!actor || !['OWNER', 'MODERATOR'].includes(actor.role)) return res.status(403).json({ error: 'GROUP_MODERATOR_ONLY' });
   const conversation = await prisma.conversation.findUnique({ where: { id: conversationId }, select: { type: true } });
@@ -263,7 +263,7 @@ app.post('/api/conversations/:id/members', authenticate, asyncRoute(async (req, 
 }));
 
 app.get('/api/conversations/:id/messages', authenticate, asyncRoute(async (req, res) => {
-  const conversationId = req.params.id;
+  const conversationId = String(req.params.id);
   const membership = await activeMembership(conversationId, req.auth!.userId);
   if (!membership) return res.status(403).json({ error: 'NOT_A_MEMBER' });
   const before = req.query.before ? new Date(String(req.query.before)) : undefined;
@@ -286,7 +286,7 @@ app.get('/api/conversations/:id/messages', authenticate, asyncRoute(async (req, 
 app.post('/api/conversations/:id/messages', authenticate, asyncRoute(async (req, res) => {
   const parsed = z.object({ content: z.string().trim().min(1).max(4000) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
-  const conversationId = req.params.id;
+  const conversationId = String(req.params.id);
   const membership = await activeMembership(conversationId, req.auth!.userId);
   if (!membership) return res.status(403).json({ error: 'NOT_A_MEMBER' });
   if (membership.isMuted) return res.status(403).json({ error: 'MEMBER_MUTED' });
@@ -301,7 +301,7 @@ app.post('/api/conversations/:id/messages', authenticate, asyncRoute(async (req,
 app.post('/api/conversations/:id/read', authenticate, asyncRoute(async (req, res) => {
   const parsed = z.object({ messageIds: z.array(z.string().min(1)).max(100) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
-  const conversationId = req.params.id;
+  const conversationId = String(req.params.id);
   const membership = await activeMembership(conversationId, req.auth!.userId);
   if (!membership) return res.status(403).json({ error: 'NOT_A_MEMBER' });
   const visibleMessages = await prisma.message.findMany({
@@ -316,7 +316,7 @@ app.post('/api/conversations/:id/read', authenticate, asyncRoute(async (req, res
 }));
 
 app.post('/api/conversations/:id/leave', authenticate, asyncRoute(async (req, res) => {
-  const conversationId = req.params.id;
+  const conversationId = String(req.params.id);
   const membership = await activeMembership(conversationId, req.auth!.userId);
   if (!membership) return res.status(404).json({ error: 'NOT_A_MEMBER' });
   if (membership.role === 'OWNER') return res.status(400).json({ error: 'OWNER_CANNOT_LEAVE' });
