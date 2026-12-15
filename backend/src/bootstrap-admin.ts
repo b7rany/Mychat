@@ -7,7 +7,7 @@ const prisma = new PrismaClient();
 async function main() {
   const username = process.env.ADMIN_USERNAME ?? 'admin';
   const initialPassword = process.env.ADMIN_INITIAL_PASSWORD;
-  if (!initialPassword || initialPassword.length < 8) {
+  if (!initialPassword || initialPassword.length < 4) {
     throw new Error('Set ADMIN_INITIAL_PASSWORD in the server secret environment before bootstrapping.');
   }
 
