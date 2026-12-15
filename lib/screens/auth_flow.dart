@@ -45,6 +45,25 @@ class WelcomeScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _setBroadcastFeature({bool? enabled, bool? screenSharing}) async {
+    if (_savingBroadcast) return;
+    setState(() => _savingBroadcast = true);
+    try {
+      await _api.setAdminBroadcastFeatures(widget.session.token,
+        liveBroadcastEnabled: enabled, screenSharingEnabled: screenSharing);
+      if (!mounted) return;
+      setState(() {
+        if (enabled != null) _liveBroadcastEnabled = enabled;
+        if (screenSharing != null) _screenSharingEnabled = screenSharing;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث إعدادات البث ومشاركة الشاشة.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _savingBroadcast = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('استراحتي'), actions: [IconButton(onPressed: onSettingsTap, icon: const Icon(Icons.settings_outlined))]),
@@ -307,6 +326,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
   bool _pttEnabled = true;
   bool _voiceCallsEnabled = true;
   bool _videoCallsEnabled = true;
+  bool _liveBroadcastEnabled = true;
+  bool _screenSharingEnabled = true;
+  bool _savingBroadcast = false;
   bool _savingAudio = false;
   bool _savingPtt = false;
   bool _savingCalls = false;
@@ -327,6 +349,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
         _pttEnabled = results[1]['pttEnabled'] != false;
         _voiceCallsEnabled = results[1]['voiceCallsEnabled'] != false;
         _videoCallsEnabled = results[1]['videoCallsEnabled'] != false;
+        _liveBroadcastEnabled = results[1]['liveBroadcastEnabled'] != false;
+        _screenSharingEnabled = results[1]['screenSharingEnabled'] != false;
         _error = null;
       });
     } on ApiException catch (e) {
@@ -401,6 +425,20 @@ class _AdminDashboardState extends State<AdminDashboard> {
         subtitle: Text(_videoCallsEnabled ? 'متاحة بين الأعضاء.' : 'معطلة على مستوى التطبيق.'),
         value: _videoCallsEnabled,
         onChanged: _savingCalls ? null : (value) => _setCallFeature(video: value),
+      )),
+      Card(child: SwitchListTile(
+        secondary: const CircleAvatar(child: Icon(Icons.podcasts)),
+        title: const Text('البث الصوتي المباشر'),
+        subtitle: Text(_liveBroadcastEnabled ? 'متاح للمجموعات وفق إعداداتها.' : 'معطل على مستوى التطبيق.'),
+        value: _liveBroadcastEnabled,
+        onChanged: _savingBroadcast ? null : (value) => _setBroadcastFeature(enabled: value),
+      )),
+      Card(child: SwitchListTile(
+        secondary: const CircleAvatar(child: Icon(Icons.screen_share)),
+        title: const Text('مشاركة الشاشة'),
+        subtitle: Text(_screenSharingEnabled ? 'متاحة أثناء البث الصوتي.' : 'معطلة على مستوى التطبيق.'),
+        value: _screenSharingEnabled,
+        onChanged: _savingBroadcast ? null : (value) => _setBroadcastFeature(screenSharing: value),
       )),
       Card(child: SwitchListTile(
         secondary: const CircleAvatar(child: Icon(Icons.record_voice_over)),
