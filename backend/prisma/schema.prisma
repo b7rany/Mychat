@@ -53,6 +53,7 @@ model User {
   pinnedMessages        PinnedMessage[] @relation("PinnedBy")
   createdPolls          Poll[] @relation("PollCreator")
   pollVotes             PollVote[]
+  broadcastSpeakerRequests BroadcastSpeakerRequest[]
 
   @@index([role, isActive])
 }
@@ -234,6 +235,7 @@ model BroadcastSpeakerRequest {
   createdAt   DateTime @default(now())
   decidedAt   DateTime?
   broadcast   LiveBroadcast @relation(fields: [broadcastId], references: [id], onDelete: Cascade)
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@unique([broadcastId, userId])
   @@index([broadcastId, status, createdAt])
 }
