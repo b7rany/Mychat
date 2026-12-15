@@ -48,6 +48,8 @@ model User {
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
+  blocksMade            UserBlock[] @relation("UserBlocksMade")
+  blocksReceived        UserBlock[] @relation("UserBlocksReceived")
   memberships           ConversationMember[]
   groupJoinRequests     GroupJoinRequest[]
   sentMessages          Message[]
@@ -286,4 +288,17 @@ model PttRequest {
 
   @@index([conversationId, status, requestedAt])
   @@index([userId, status])
+}
+
+
+model UserBlock {
+  id        String   @id @default(cuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+  blocker   User     @relation("UserBlocksMade", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("UserBlocksReceived", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId, createdAt])
 }
