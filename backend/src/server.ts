@@ -2242,6 +2242,52 @@ app.post('/api/admin/backups/:filename/restore', authenticate, asyncRoute(async 
   return res.json({ success: true });
 }));
 
+app.get('/api/admin/users', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  const users = await prisma.user.findMany({
+    where: query ? { OR: [
+      { displayName: { contains: query, mode: 'insensitive' } },
+      { publicId: { contains: query } },
+      { username: { contains: query, mode: 'insensitive' } }
+    ] } : {},
+    orderBy: { createdAt: 'desc' }, take: 200,
+    select: { id: true, publicId: true, username: true, displayName: true, role: true, isActive: true, isWriteRestricted: true, warningCount: true, createdAt: true }
+  });
+  return res.json({ users });
+}));
+
+app.get('/api/admin/groups', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const groups = await prisma.conversation.findMany({
+    where: { type: 'GROUP' }, orderBy: { updatedAt: 'desc' }, take: 200,
+    include: { _count: { select: { members: true, messages: true } } }
+  });
+  return res.json({ groups });
+}));
+
+app.patch('/api/admin/groups/:id', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const parsed = z.object({
+    title: z.string().trim().min(2).max(80).optional(),
+    description: z.string().trim().max(300).optional(),
+    isPublic: z.boolean().optional(),
+    isActive: z.boolean().optional()
+  }).refine(value => Object.keys(value).length > 0).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const group = await prisma.conversation.update({
+    where: { id: String(req.params.id) }, data: parsed.data,
+    select: { id: true, title: true, description: true, isPublic: true, isActive: true }
+  });
+  return res.json({ group });
+}));
+
+app.delete('/api/admin/groups/:id', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  await prisma.conversation.delete({ where: { id: String(req.params.id) } });
+  return res.json({ success: true });
+}));
+
 app.get('/api/admin/health', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   const startedAt = new Date(Date.now() - process.uptime() * 1000).toISOString();
