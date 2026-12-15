@@ -94,6 +94,9 @@ io.on('connection', (socket) => {
       await socket.join(room);
       const user = await prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } });
       io.to(room).emit('presence:changed', { userId, displayName: user?.displayName ?? '', online: true });
+      const roomSockets = await io.in(room).fetchSockets();
+      const onlineIds = [...new Set(roomSockets.map(client => client.data.userId as string).filter(Boolean))];
+      socket.emit('presence:snapshot', { conversationId, userIds: onlineIds });
       acknowledge?.({ success: true });
     } catch {
       acknowledge?.({ success: false, error: 'JOIN_FAILED' });
