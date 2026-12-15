@@ -228,6 +228,15 @@ class AuthService {
     await _authorizedPost('/api/conversations/$conversationId/messages', token, {'content': content});
   }
 
+  Future<void> markMessagesRead(String token, String conversationId, List<String> messageIds) async {
+    if (messageIds.isEmpty) return;
+    await _authorizedPost('/api/conversations/$conversationId/read', token, {'messageIds': messageIds});
+  }
+
+  Future<void> addGroupMember(String token, String conversationId, String publicId) async {
+    await _authorizedPost('/api/conversations/$conversationId/members', token, {'publicId': publicId});
+  }
+
   Future<void> leaveConversation(String token, String conversationId) async {
     await _authorizedPost('/api/conversations/$conversationId/leave', token, {});
   }
