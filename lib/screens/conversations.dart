@@ -471,6 +471,60 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
+
+  Future<void> _showJoinRequests() async {
+    try {
+      final requests = await _api.groupJoinRequests(widget.session.token, widget.conversationId);
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context, isScrollControlled: true, showDragHandle: true,
+        builder: (sheet) => SafeArea(child: SizedBox(
+          height: MediaQuery.sizeOf(sheet).height * .65,
+          child: requests.isEmpty
+            ? const Center(child: Text('لا توجد طلبات انضمام معلقة.'))
+            : ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  const Text('طلبات الانضمام', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 12),
+                  ...requests.map((raw) {
+                    final request = raw as Map<String, dynamic>;
+                    return Card(child: ListTile(
+                      leading: const CircleAvatar(child: Icon(Icons.person_add_alt_1)),
+                      title: Text(request['displayName'] as String? ?? 'عضو'),
+                      subtitle: Text('المعرف: ${request['publicId'] ?? '---'}'),
+                      trailing: Wrap(spacing: 4, children: [
+                        IconButton(tooltip: 'قبول', icon: const Icon(Icons.check_circle_outline),
+                          onPressed: () async {
+                            try {
+                              await _api.decideGroupJoinRequest(widget.session.token, widget.conversationId, request['id'] as String, true);
+                              if (sheet.mounted) Navigator.pop(sheet);
+                              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم قبول طلب الانضمام.')));
+                            } on ApiException catch (e) {
+                              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+                            }
+                          }),
+                        IconButton(tooltip: 'رفض', icon: const Icon(Icons.cancel_outlined),
+                          onPressed: () async {
+                            try {
+                              await _api.decideGroupJoinRequest(widget.session.token, widget.conversationId, request['id'] as String, false);
+                              if (sheet.mounted) Navigator.pop(sheet);
+                            } on ApiException catch (e) {
+                              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+                            }
+                          }),
+                      ]),
+                    ));
+                  }),
+                ],
+              ),
+        )),
+      );
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _manageMembers() async {
     await Navigator.push(context, MaterialPageRoute(builder: (_) => GroupMembersScreen(
       session: widget.session, conversationId: widget.conversationId, myRole: widget.myRole)));
@@ -668,6 +722,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         onPressed: _toggleGroupAudio,
         icon: Icon(_groupAudioEnabled ? Icons.mic : Icons.mic_off)),
       if (widget.isGroup) IconButton(tooltip: 'الاستطلاعات', onPressed: _showPolls, icon: const Icon(Icons.poll_outlined)),
+      if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'طلبات الانضمام', onPressed: _showJoinRequests, icon: const Icon(Icons.person_add_alt)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'إنشاء استطلاع', onPressed: _createPoll, icon: const Icon(Icons.add_chart)),
       if (widget.isGroup) IconButton(tooltip: 'الرسائل المثبتة', onPressed: _showPins, icon: const Icon(Icons.push_pin_outlined)),
       if (widget.isGroup) IconButton(tooltip: 'أعضاء المجموعة', onPressed: _manageMembers, icon: const Icon(Icons.groups_outlined)),
