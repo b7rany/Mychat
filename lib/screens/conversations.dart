@@ -151,6 +151,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final _text = TextEditingController();
   final _scroll = ScrollController();
   List<dynamic> _messages = [];
+  List<dynamic> _pins = [];
+  List<dynamic> _polls = [];
   Timer? _timer;
   bool _sending = false;
   String? _error;
@@ -159,7 +161,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void initState() {
     super.initState();
     _load();
-    if (widget.isGroup) _loadPins();
+    if (widget.isGroup) { _loadPins(); _loadPolls(); }
     _timer = Timer.periodic(const Duration(seconds: 4), (_) => _load(silent: true));
   }
 
@@ -192,6 +194,138 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       final pins = await _api.pinnedMessages(widget.session.token, widget.conversationId);
       if (mounted) setState(() => _pins = pins);
     } on ApiException catch (_) {}
+  }
+
+  Future<void> _loadPolls() async {
+    try {
+      final polls = await _api.polls(widget.session.token, widget.conversationId);
+      if (mounted) setState(() => _polls = polls);
+    } on ApiException catch (_) {}
+  }
+
+  Future<void> _createPoll() async {
+    final question = TextEditingController();
+    final options = <TextEditingController>[TextEditingController(), TextEditingController()];
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+        title: const Text('إنشاء استطلاع'),
+        content: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: question, maxLength: 240,
+              decoration: const InputDecoration(labelText: 'سؤال الاستطلاع')),
+            const SizedBox(height: 8),
+            ...List.generate(options.length, (index) => Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(children: [
+                Expanded(child: TextField(controller: options[index], maxLength: 100,
+                  decoration: InputDecoration(labelText: 'الخيار ${index + 1}'))),
+                if (options.length > 2) IconButton(
+                  onPressed: () => refresh(() { options.removeAt(index); }),
+                  icon: const Icon(Icons.remove_circle_outline)),
+              ]),
+            )),
+            if (options.length < 8) Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: () => refresh(() => options.add(TextEditingController())),
+                icon: const Icon(Icons.add), label: const Text('إضافة خيار')),
+            ),
+          ],
+        )),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          FilledButton(
+            onPressed: () {
+              final values = options.map((e) => e.text.trim()).toList();
+              if (question.text.trim().length < 3 || values.any((e) => e.isEmpty) ||
+                  values.map((e) => e.toLowerCase()).toSet().length != values.length) return;
+              Navigator.pop(ctx, {'question': question.text.trim(), 'options': values});
+            },
+            child: const Text('نشر الاستطلاع')),
+        ],
+      )),
+    );
+    question.dispose();
+    for (final option in options) { option.dispose(); }
+    if (result == null || !mounted) return;
+    try {
+      await _api.createPoll(widget.session.token, widget.conversationId,
+        result['question'] as String, (result['options'] as List).cast<String>());
+      await _loadPolls();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم نشر الاستطلاع.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _showPolls() async {
+    await _loadPolls();
+    if (!mounted) return;
+    showModalBottomSheet<void>(
+      context: context, isScrollControlled: true, showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(ctx).height * .72,
+          child: _polls.isEmpty
+            ? const Center(child: Text('لا توجد استطلاعات في هذه المجموعة.'))
+            : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                const Text('استطلاعات المجموعة',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                ..._polls.map((raw) {
+                  final poll = raw as Map<String, dynamic>;
+                  final options = poll['options'] as List<dynamic>;
+                  final myVote = poll['myVote'] as String?;
+                  final total = poll['totalVotes'] as int? ?? 0;
+                  return Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(poll['question'] as String? ?? '',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                        const SizedBox(height: 4),
+                        Text('بواسطة ${poll['createdBy'] ?? 'مدير المجموعة'} • $total تصويت'),
+                        const SizedBox(height: 8),
+                        ...options.map((rawOption) {
+                          final option = rawOption as Map<String, dynamic>;
+                          final count = option['votes'] as int? ?? 0;
+                          final selected = myVote == option['id'];
+                          final percent = total == 0 ? 0.0 : count / total;
+                          return ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off),
+                            title: Text(option['text'] as String? ?? ''),
+                            subtitle: myVote == null ? null : LinearProgressIndicator(value: percent),
+                            trailing: myVote == null ? null : Text('$count'),
+                            onTap: myVote != null ? null : () async {
+                              try {
+                                await _api.votePoll(widget.session.token, widget.conversationId,
+                                  poll['id'] as String, option['id'] as String);
+                                await _loadPolls();
+                                if (ctx.mounted) refresh(() {});
+                              } on ApiException catch (e) {
+                                if (ctx.mounted) ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(e.message)));
+                              }
+                            },
+                          );
+                        }),
+                        if (myVote != null)
+                          const Text('تم تسجيل تصويتك ولا يمكن تغييره.'),
+                      ]),
+                    ),
+                  );
+                }),
+              ],
+            ),
+        ),
+      )),
+    );
   }
 
   Future<void> _showPins() async {
@@ -297,6 +431,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.title), actions: [
+      if (widget.isGroup) IconButton(tooltip: 'الاستطلاعات', onPressed: _showPolls, icon: const Icon(Icons.poll_outlined)),
+      if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'إنشاء استطلاع', onPressed: _createPoll, icon: const Icon(Icons.add_chart)),
       if (widget.isGroup) IconButton(tooltip: 'الرسائل المثبتة', onPressed: _showPins, icon: const Icon(Icons.push_pin_outlined)),
       if (widget.isGroup) IconButton(tooltip: 'أعضاء المجموعة', onPressed: _manageMembers, icon: const Icon(Icons.groups_outlined)),
       if (widget.isGroup && (widget.myRole == 'OWNER' || widget.myRole == 'MODERATOR')) IconButton(tooltip: 'إضافة عضو', onPressed: _addMember, icon: const Icon(Icons.person_add_alt_1)),
