@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
 
 class ApiException implements Exception {
@@ -131,6 +133,12 @@ class AuthService {
         return 'الاستطلاع غير موجود أو لا يمكنك الوصول إليه.';
       case 'INVALID_POLL_OPTION':
         return 'الخيار المحدد غير صالح.';
+      case 'FILE_TOO_LARGE':
+        return 'حجم الملف يتجاوز الحد المسموح به (50 ميجابايت).';
+      case 'INVALID_FILE':
+        return 'نوع الملف غير مدعوم أو تعذر قراءته.';
+      case 'MEDIA_NOT_FOUND':
+        return 'الملف غير موجود أو لا يمكنك الوصول إليه.';
       case 'INVALID_INPUT':
         return 'تحقق من البيانات المدخلة.';
       default:
@@ -324,6 +332,45 @@ class AuthService {
       throw ApiException(_messageFor(data['error'] as String?), statusCode: response.statusCode);
     }
   }
+
+
+  Future<Map<String, dynamic>> uploadAttachment(
+    String token, String conversationId, PlatformFile file, {String caption = ''}) async {
+    if (file.path == null) throw ApiException('تعذر الوصول إلى الملف المحدد.');
+    final request = http.MultipartRequest('POST', _uri('/api/conversations/$conversationId/attachments'));
+    request.headers['Authorization'] = 'Bearer $token';
+    request.fields['caption'] = caption;
+    request.files.add(await http.MultipartFile.fromPath('file', file.path!, filename: file.name));
+    try {
+      final streamed = await request.send().timeout(const Duration(minutes: 3));
+      final response = await http.Response.fromStream(streamed);
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiException(_messageFor(data['error'] as String?), statusCode: response.statusCode);
+      }
+      return data['message'] as Map<String, dynamic>;
+    } on ApiException { rethrow; } catch (_) {
+      throw ApiException('تعذر رفع الملف. تحقق من الاتصال وحاول مجدداً.');
+    }
+  }
+
+  Future<List<int>> downloadAttachment(String token, String conversationId, String filename) async {
+    try {
+      final response = await _client.get(
+        _uri('/api/conversations/$conversationId/media/${Uri.encodeComponent(filename)}'),
+        headers: {'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(minutes: 3));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        Map<String, dynamic> data = {};
+        try { data = jsonDecode(response.body) as Map<String, dynamic>; } catch (_) {}
+        throw ApiException(_messageFor(data['error'] as String?), statusCode: response.statusCode);
+      }
+      return response.bodyBytes;
+    } on ApiException { rethrow; } catch (_) { throw ApiException('تعذر تنزيل الملف.'); }
+  }
+
+  String mediaUrl(String conversationId, String filename) =>
+      '$baseUrl/api/conversations/$conversationId/media/${Uri.encodeComponent(filename)}';
 
   Future<void> leaveConversation(String token, String conversationId) async {
     await _authorizedPost('/api/conversations/$conversationId/leave', token, {});
