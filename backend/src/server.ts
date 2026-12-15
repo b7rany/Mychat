@@ -2246,6 +2246,16 @@ app.patch('/api/admin/features', authenticate, asyncRoute(async (req, res) => {
   return res.json({ success: true, audioMessagesEnabled: setting.audioMessagesEnabled });
 }));
 
+app.get('/api/admin/users/:id/actions', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const actions = await prisma.adminUserAction.findMany({
+    where: { targetId: String(req.params.id) },
+    orderBy: { createdAt: 'desc' }, take: 100,
+    include: { admin: { select: { displayName: true, publicId: true } } }
+  });
+  return res.json({ actions });
+}));
+
 app.patch('/api/admin/users/:id/action', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   const parsed = z.object({
