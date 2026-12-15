@@ -208,6 +208,24 @@ class AuthService {
     });
   }
 
+  Future<Map<String, dynamic>> myProfile(String token) async =>
+      _authorizedGet('/api/me', token);
+
+  Future<Map<String, dynamic>> updateMyProfile(String token, {String? displayName, String? profileEmoji, String? bio}) async =>
+      _authorizedPatch('/api/me/profile', token, {
+        if (displayName != null) 'displayName': displayName,
+        if (profileEmoji != null) 'profileEmoji': profileEmoji,
+        if (bio != null) 'bio': bio,
+      });
+
+  Future<void> updateSecurityQuestion({required String token, required String currentPassword, required String question, required String answer}) async {
+    await _authorizedPatch('/api/me/security-question', token, {
+      'currentPassword': currentPassword,
+      'securityQuestion': question,
+      'securityAnswer': answer,
+    });
+  }
+
   Future<void> changePassword({
     required String token,
     required String currentPassword,
