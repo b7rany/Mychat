@@ -13,6 +13,7 @@ import multer from 'multer';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { mkdirSync, createReadStream } from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 
 const prisma = new PrismaClient();
 const app = express();
@@ -2081,6 +2082,27 @@ app.patch('/api/admin/reports/:id', authenticate, asyncRoute(async (req, res) =>
     select: { id: true, status: true, updatedAt: true }
   });
   return res.json({ report });
+}));
+
+app.get('/api/admin/health', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const startedAt = new Date(Date.now() - process.uptime() * 1000).toISOString();
+  let database = 'ok';
+  const dbStarted = Date.now();
+  try { await prisma.$queryRaw`SELECT 1`; } catch { database = 'error'; }
+  const memory = process.memoryUsage();
+  return res.json({
+    status: database === 'ok' ? 'ok' : 'degraded',
+    database,
+    databaseResponseMs: Date.now() - dbStarted,
+    uptimeSeconds: Math.floor(process.uptime()),
+    startedAt,
+    memory: { rssBytes: memory.rss, heapUsedBytes: memory.heapUsed, heapTotalBytes: memory.heapTotal },
+    cpu: { cores: os.cpus().length, loadAverage: os.loadavg() },
+    platform: process.platform,
+    nodeVersion: process.version,
+    checkedAt: new Date().toISOString()
+  });
 }));
 
 app.get('/api/admin/overview', authenticate, asyncRoute(async (req, res) => {
