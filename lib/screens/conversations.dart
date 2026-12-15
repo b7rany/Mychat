@@ -1783,6 +1783,7 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
     try {
       final user = await _api.conversationUserProfile(
         widget.session.token, widget.conversationId, member['userId'] as String);
+      final blockStatus = await _api.userBlockStatus(widget.session.token, member['userId'] as String);
       if (!mounted) return;
       await showDialog<void>(
         context: context,
@@ -1838,31 +1839,45 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
               },
               child: const Text('إبلاغ عن العضو'),
             ),
-            TextButton(
-              onPressed: () async {
-                final userId = member['userId'] as String;
-                Navigator.pop(ctx);
-                final confirm = await showDialog<bool>(
-                  context: context,
-                  builder: (dialogContext) => AlertDialog(
-                    title: const Text('حظر العضو'),
-                    content: const Text('لن تتمكن أنت وهذا العضو من مراسلة بعضكما في المحادثات الخاصة. سيبقى العضو في المجموعات المشتركة.'),
-                    actions: [
-                      TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
-                      FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حظر')),
-                    ],
-                  ),
-                );
-                if (confirm != true || !mounted) return;
-                try {
-                  await _api.blockUser(widget.session.token, userId);
-                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حظر العضو في المحادثات الخاصة.')));
-                } on ApiException catch (e) {
-                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-                }
-              },
-              child: const Text('حظر في الخاص', style: TextStyle(color: Colors.red)),
-            ),
+            if (blockStatus['blocked'] == true)
+              TextButton(
+                onPressed: () async {
+                  Navigator.pop(ctx);
+                  try {
+                    await _api.unblockUser(widget.session.token, member['userId'] as String);
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إلغاء الحظر.')));
+                  } on ApiException catch (e) {
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+                  }
+                },
+                child: const Text('إلغاء الحظر'),
+              )
+            else
+              TextButton(
+                onPressed: () async {
+                  final userId = member['userId'] as String;
+                  Navigator.pop(ctx);
+                  final confirm = await showDialog<bool>(
+                    context: context,
+                    builder: (dialogContext) => AlertDialog(
+                      title: const Text('حظر العضو'),
+                      content: const Text('لن تتمكن أنت وهذا العضو من مراسلة بعضكما في المحادثات الخاصة. سيبقى العضو في المجموعات المشتركة.'),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
+                        FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حظر')),
+                      ],
+                    ),
+                  );
+                  if (confirm != true || !mounted) return;
+                  try {
+                    await _api.blockUser(widget.session.token, userId);
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حظر العضو في المحادثات الخاصة.')));
+                  } on ApiException catch (e) {
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+                  }
+                },
+                child: const Text('حظر في الخاص', style: TextStyle(color: Colors.red)),
+              ),
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق')),
           ],
         ),
