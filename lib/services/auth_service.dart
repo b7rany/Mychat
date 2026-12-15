@@ -124,6 +124,22 @@ class AuthService {
         return 'لم يتم العثور على العضو بهذا المعرف.';
       case 'CANNOT_MESSAGE_SELF':
         return 'لا يمكنك بدء محادثة مع حسابك نفسه.';
+      case 'USER_BLOCKED':
+        return 'لا يمكن التواصل مع هذا العضو بسبب وجود حظر شخصي بينكما.';
+      case 'CANNOT_BLOCK_SELF':
+        return 'لا يمكنك حظر حسابك نفسه.';
+      case 'WRITING_RESTRICTED':
+        return 'تم تقييد إرسال الرسائل لهذا الحساب من إدارة التطبيق.';
+      case 'ACCOUNT_DISABLED':
+        return 'تم تعطيل هذا الحساب. تواصل مع إدارة التطبيق.';
+      case 'CANNOT_REPORT_SELF':
+        return 'لا يمكنك الإبلاغ عن حسابك نفسه.';
+      case 'TICKET_CLOSED':
+        return 'تم إغلاق طلب الدعم ولا يمكن إضافة رد جديد.';
+      case 'TICKET_NOT_FOUND':
+        return 'طلب الدعم غير موجود.';
+      case 'CANNOT_MODERATE_SELF':
+        return 'لا يمكنك تطبيق إجراء إداري على حسابك نفسه.';
       case 'NOT_A_MEMBER':
         return 'لم تعد عضواً في هذه المحادثة.';
       case 'GROUP_MODERATOR_ONLY':
