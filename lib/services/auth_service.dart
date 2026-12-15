@@ -480,6 +480,17 @@ class AuthService {
   Future<Map<String, dynamic>> conversationUserProfile(String token, String conversationId, String userId) async =>
       (await _authorizedGet('/api/conversations/$conversationId/users/$userId/profile', token))['user'] as Map<String, dynamic>;
 
+  Future<Map<String, dynamic>> userBlockStatus(String token, String userId) async =>
+      _authorizedGet('/api/users/$userId/block-status', token);
+
+  Future<void> blockUser(String token, String userId) async {
+    await _authorizedPost('/api/users/$userId/block', token, {});
+  }
+
+  Future<void> unblockUser(String token, String userId) async {
+    await _authorizedDelete('/api/users/$userId/block', token);
+  }
+
   Future<List<dynamic>> groupMembers(String token, String conversationId) async =>
       (await _authorizedGet('/api/conversations/$conversationId/members', token))['members'] as List<dynamic>;
 
@@ -517,6 +528,13 @@ class AuthService {
 
   Future<void> unpinMessage(String token, String conversationId, String messageId) async {
     await _authorizedDelete('/api/conversations/$conversationId/messages/$messageId/pin', token);
+  }
+
+  Future<Map<String, dynamic>> _authorizedDelete(String path, String token) async {
+    final response = await _client.delete(_uri(path), headers: {'Authorization': 'Bearer $token'}).timeout(const Duration(seconds: 20));
+    final data = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode < 200 || response.statusCode >= 300) throw ApiException(_messageFor(data['error'] as String?), statusCode: response.statusCode);
+    return data;
   }
 
   Future<Map<String, dynamic>> _authorizedPatch(String path, String token, Map<String, dynamic> body) async {
