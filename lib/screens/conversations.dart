@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:record/record.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
@@ -281,10 +282,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final AudioRecorder _recorder = AudioRecorder();
   final AudioPlayer _audioPlayer = AudioPlayer();
   String? _error;
+  bool _autoDownloadMedia = false;
+  String? _mediaCacheDirectory;
 
   @override
   void initState() {
     super.initState();
+    _loadMediaPreferences();
     _load();
     _realtime.connect(
       token: widget.session.token,
@@ -294,6 +298,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         final id = message['id'];
         if (_messages.any((item) => (item as Map<String, dynamic>)['id'] == id)) return;
         setState(() => _messages = [..._messages, message]);
+        if (_autoDownloadMedia) unawaited(_cacheAttachment(message));
         if (id is String) unawaited(_api.markMessagesRead(widget.session.token, widget.conversationId, [id]));
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
@@ -385,10 +390,72 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     )));
   }
 
+  Future<void> _loadMediaPreferences() async {
+    final prefs = await SharedPreferences.getInstance();
+    final directory = await getApplicationDocumentsDirectory();
+    if (!mounted) return;
+    setState(() {
+      _autoDownloadMedia = prefs.getBool('auto_download_media') ?? false;
+      _mediaCacheDirectory = directory.path;
+    });
+    if (_autoDownloadMedia) {
+      for (final raw in _messages) {
+        unawaited(_cacheAttachment(Map<String, dynamic>.from(raw as Map)));
+      }
+    }
+  }
+
+  Future<void> _toggleAutoDownloadMedia() async {
+    final next = !_autoDownloadMedia;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('auto_download_media', next);
+    if (!mounted) return;
+    setState(() => _autoDownloadMedia = next);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(next
+        ? 'تم تفعيل التنزيل التلقائي للوسائط الجديدة.'
+        : 'تم إيقاف التنزيل التلقائي؛ يمكنك تنزيل المرفقات يدوياً.')));
+    if (next) {
+      for (final raw in _messages) {
+        unawaited(_cacheAttachment(Map<String, dynamic>.from(raw as Map)));
+      }
+    }
+  }
+
+  String? _cachedMediaPath(Map<String, dynamic> message) {
+    final directory = _mediaCacheDirectory;
+    final id = message['id'];
+    if (directory == null || id == null) return null;
+    final name = message['mediaName'] as String? ?? 'media.bin';
+    final extension = name.contains('.') ? name.substring(name.lastIndexOf('.')).replaceAll(RegExp(r'[^a-zA-Z0-9.]'), '') : '.bin';
+    return '$directory/esterahaati_$id$extension';
+  }
+
+  Future<File?> _cacheAttachment(Map<String, dynamic> message) async {
+    final filename = message['mediaPath'] as String?;
+    if (filename == null || !['IMAGE', 'VIDEO', 'FILE', 'AUDIO'].contains(message['type'])) return null;
+    final path = _cachedMediaPath(message);
+    if (path == null) return null;
+    final file = File(path);
+    if (await file.exists()) return file;
+    try {
+      final bytes = await _api.downloadAttachment(widget.session.token, widget.conversationId, filename);
+      await file.writeAsBytes(bytes, flush: true);
+      return file;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _load({bool silent = false}) async {
     try {
       final items = await _api.messages(widget.session.token, widget.conversationId);
       if (mounted) setState(() { _messages = items; _error = null; });
+      if (_autoDownloadMedia) {
+        for (final raw in items) {
+          unawaited(_cacheAttachment(Map<String, dynamic>.from(raw as Map)));
+        }
+      }
       unawaited(_api.markMessagesRead(widget.session.token, widget.conversationId,
         items.map((m) => (m as Map<String, dynamic>)['id'] as String).toList()));
       if (mounted && _scroll.hasClients && !silent) {
@@ -1245,10 +1312,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         if (mounted) setState(() => _playingMessageId = null);
         return;
       }
-      final bytes = await _api.downloadAttachment(widget.session.token, widget.conversationId, filename);
+      final cached = await _cacheAttachment(message);
       final directory = await getTemporaryDirectory();
-      final file = File(directory.path + '/' + message['id'].toString() + '.m4a');
-      await file.writeAsBytes(bytes, flush: true);
+      final file = cached ?? File(directory.path + '/' + message['id'].toString() + '.m4a');
+      if (cached == null) {
+        final bytes = await _api.downloadAttachment(widget.session.token, widget.conversationId, filename);
+        await file.writeAsBytes(bytes, flush: true);
+      }
       await _audioPlayer.play(DeviceFileSource(file.path));
       if (mounted) setState(() => _playingMessageId = message['id'] as String);
       _audioPlayer.onPlayerComplete.first.then((_) { if (mounted) setState(() => _playingMessageId = null); });
@@ -1276,11 +1346,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final filename = message['mediaPath'] as String?;
     if (filename == null) return;
     try {
-      final bytes = await _api.downloadAttachment(widget.session.token, widget.conversationId, filename);
+      final cached = await _cacheAttachment(message);
       final directory = await getTemporaryDirectory();
       final safeName = (message['mediaName'] as String? ?? 'attachment').replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-      final file = File('${directory.path}/${message['id']}_$safeName');
-      await file.writeAsBytes(bytes, flush: true);
+      final file = cached ?? File('${directory.path}/${message['id']}_$safeName');
+      if (cached == null) {
+        final bytes = await _api.downloadAttachment(widget.session.token, widget.conversationId, filename);
+        await file.writeAsBytes(bytes, flush: true);
+      }
       await OpenFilex.open(file.path);
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
@@ -1311,6 +1384,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.title), actions: [
+      IconButton(
+        tooltip: _autoDownloadMedia ? 'إيقاف التنزيل التلقائي' : 'تفعيل التنزيل التلقائي',
+        onPressed: _toggleAutoDownloadMedia,
+        icon: Icon(_autoDownloadMedia ? Icons.download_for_offline : Icons.download_for_offline_outlined)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(
         tooltip: _groupAudioEnabled ? 'تعطيل الرسائل الصوتية' : 'تفعيل الرسائل الصوتية',
         onPressed: _toggleGroupAudio,
@@ -1372,7 +1449,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     if (message['type'] == 'IMAGE' && message['mediaPath'] != null)
                       ClipRRect(
                         borderRadius: BorderRadius.circular(10),
-                        child: Image.network(
+                        child: _cachedMediaPath(message) != null && File(_cachedMediaPath(message)!).existsSync()
+                          ? Image.file(File(_cachedMediaPath(message)!), width: 220, height: 190, fit: BoxFit.cover)
+                          : Image.network(
                           _api.mediaUrl(widget.conversationId, message['mediaPath'] as String),
                           headers: {'Authorization': 'Bearer ${widget.session.token}'},
                           width: 220, height: 190, fit: BoxFit.cover,
