@@ -332,6 +332,20 @@ io.on('connection', (socket) => {
           acknowledge?.({ success: false, error: 'VIDEO_CALLS_DISABLED' }); return;
         }
       }
+      const previousRoom = socket.data.rtcRoom as string | undefined;
+      const previousMode = socket.data.rtcMode as string | undefined;
+      const previousConversationId = socket.data.rtcConversationId as string | undefined;
+      if (previousRoom && socket.rooms.has(previousRoom) && previousRoom !== `rtc:${mode}:${conversationId}`) {
+        await socket.leave(previousRoom);
+        socket.to(previousRoom).emit('rtc:peer-left', { userId });
+        if (previousMode === 'SCREEN' && previousConversationId) {
+          await prisma.liveBroadcast.updateMany({
+            where: { conversationId: previousConversationId, isActive: true, screenSharerId: userId },
+            data: { screenSharerId: null }
+          });
+          io.to(`conversation:${previousConversationId}`).emit('broadcast:screen-sharer', { userId: null });
+        }
+      }
       const room = `rtc:${mode}:${conversationId}`;
       const peers = [...(io.sockets.adapter.rooms.get(room) ?? [])]
         .map(id => io.sockets.sockets.get(id))
