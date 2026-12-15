@@ -306,6 +306,24 @@ class AuthService {
   Future<Map<String, dynamic>> rtcIceServers(String token) async =>
       _authorizedGet('/api/rtc/ice-servers', token);
 
+  Future<void> setAdminMediaFeatures(String token, {bool? imagesEnabled, bool? videosEnabled, bool? filesEnabled}) async {
+    await _authorizedPatch('/api/admin/media-features', token, {
+      if (imagesEnabled != null) 'imagesEnabled': imagesEnabled,
+      if (videosEnabled != null) 'videosEnabled': videosEnabled,
+      if (filesEnabled != null) 'filesEnabled': filesEnabled,
+    });
+  }
+
+  Future<Map<String, dynamic>> mediaSettings(String token, String groupId) async =>
+      _authorizedGet('/api/conversations/$groupId/media-settings', token);
+
+  Future<Map<String, dynamic>> updateMediaSettings(String token, String groupId, {bool? imagesEnabled, bool? videosEnabled, bool? filesEnabled}) async =>
+      _authorizedPatch('/api/conversations/$groupId/media-settings', token, {
+        if (imagesEnabled != null) 'imagesEnabled': imagesEnabled,
+        if (videosEnabled != null) 'videosEnabled': videosEnabled,
+        if (filesEnabled != null) 'filesEnabled': filesEnabled,
+      });
+
   Future<Map<String, dynamic>> adminFeatures(String token) async =>
       _authorizedGet('/api/features', token);
 
