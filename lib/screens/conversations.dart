@@ -120,7 +120,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       await _load();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('انضممت إلى مجموعة ${result['groupTitle'] ?? ''} بنجاح.')),
+        SnackBar(content: Text(result['requestPending'] == true
+          ? 'تم إرسال طلب الانضمام إلى مدير المجموعة.'
+          : 'انضممت إلى مجموعة ${result['groupTitle'] ?? ''} بنجاح.')),
       );
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
@@ -584,6 +586,48 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
 
+
+  Future<void> _manageGroupSettings() async {
+    try {
+      final settings = await _api.groupSettings(widget.session.token, widget.conversationId);
+      if (!mounted) return;
+      bool events = settings['memberEventsEnabled'] == true;
+      bool welcome = settings['welcomeEnabled'] == true;
+      final welcomeText = TextEditingController(text: settings['welcomeText'] as String? ?? 'مرحباً {name}، نورت المجموعة!');
+      final result = await showDialog<Map<String, dynamic>>(context: context, builder: (ctx) =>
+        StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+          title: const Text('إعدادات المجموعة'),
+          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SwitchListTile(contentPadding: EdgeInsets.zero,
+              title: const Text('رسائل الدخول والمغادرة'),
+              subtitle: const Text('إظهار رسائل انضمام العضو ومغادرته داخل المجموعة.'),
+              value: events, onChanged: (v) => refresh(() => events = v)),
+            SwitchListTile(contentPadding: EdgeInsets.zero,
+              title: const Text('رسالة ترحيب تلقائية'),
+              value: welcome, onChanged: (v) => refresh(() => welcome = v)),
+            TextField(controller: welcomeText, maxLength: 500, maxLines: 3,
+              decoration: const InputDecoration(labelText: 'نص الترحيب', helperText: 'استخدم {name} لإدراج اسم العضو.')),
+          ])),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, {
+              'events': events, 'welcome': welcome, 'text': welcomeText.text.trim()
+            }), child: const Text('حفظ')),
+          ],
+        )));
+      welcomeText.dispose();
+      if (result == null) return;
+      await _api.updateGroupSettings(widget.session.token, widget.conversationId,
+        memberEventsEnabled: result['events'] as bool,
+        welcomeEnabled: result['welcome'] as bool,
+        welcomeText: result['text'] as String);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم حفظ إعدادات المجموعة.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _showPttPanel() async {
     Map<String, dynamic>? state;
     bool busy = true;
@@ -987,6 +1031,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         icon: Icon(_groupAudioEnabled ? Icons.mic : Icons.mic_off)),
       if (widget.isGroup) IconButton(tooltip: 'الاستطلاعات', onPressed: _showPolls, icon: const Icon(Icons.poll_outlined)),
       if (widget.isGroup) IconButton(tooltip: 'اضغط وتحدث', onPressed: _showPttPanel, icon: const Icon(Icons.record_voice_over_outlined)),
+      if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'إعدادات المجموعة', onPressed: _manageGroupSettings, icon: const Icon(Icons.tune)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'رابط الدعوة', onPressed: _manageInvite, icon: const Icon(Icons.link)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'طلبات الانضمام', onPressed: _showJoinRequests, icon: const Icon(Icons.person_add_alt)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'إنشاء استطلاع', onPressed: _createPoll, icon: const Icon(Icons.add_chart)),
