@@ -44,13 +44,21 @@ class RealtimeMediaService {
     _userId = userId;
 
     final wantsVideo = mode == 'CALL_VIDEO';
-    if (mode != 'PTT' || speaking) {
-      _localStream = await navigator.mediaDevices.getUserMedia({
-        'audio': true,
-        'video': wantsVideo,
-      });
-      for (final track in _localStream!.getAudioTracks()) {
-        track.enabled = speaking;
+    final receiveOnly = !speaking && (mode == 'PTT' || mode == 'BROADCAST' || mode == 'SCREEN');
+    if (!receiveOnly) {
+      if (mode == 'SCREEN') {
+        _localStream = await navigator.mediaDevices.getDisplayMedia({
+          'audio': false,
+          'video': true,
+        });
+      } else {
+        _localStream = await navigator.mediaDevices.getUserMedia({
+          'audio': true,
+          'video': wantsVideo,
+        });
+        for (final track in _localStream!.getAudioTracks()) {
+          track.enabled = speaking;
+        }
       }
     }
 
@@ -163,9 +171,14 @@ class RealtimeMediaService {
       for (final track in local.getTracks()) {
         await peer.addTrack(track, local);
       }
-    } else if (_mode == 'PTT') {
+    } else if (_mode == 'PTT' || _mode == 'BROADCAST') {
       await peer.addTransceiver(
         kind: RTCRtpMediaType.RTCRtpMediaTypeAudio,
+        init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly),
+      );
+    } else if (_mode == 'SCREEN') {
+      await peer.addTransceiver(
+        kind: RTCRtpMediaType.RTCRtpMediaTypeVideo,
         init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly),
       );
     }
