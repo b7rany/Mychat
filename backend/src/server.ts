@@ -360,7 +360,18 @@ io.on('connection', (socket) => {
       data: z.record(z.string(), z.unknown())
     }).safeParse(raw);
     const room = socket.data.rtcRoom as string | undefined;
-    if (!parsed.success || !room || !socket.rooms.has(room)) return;
+    const conversationId = socket.data.rtcConversationId as string | undefined;
+    if (!parsed.success || !room || !conversationId || !socket.rooms.has(room)) return;
+    const membership = await activeMembership(conversationId, userId);
+    if (!membership || await privateConversationBlocked(conversationId, userId)) {
+      await socket.leave(room);
+      socket.data.rtcRoom = undefined;
+      socket.data.rtcMode = undefined;
+      socket.data.rtcConversationId = undefined;
+      socket.data.rtcSpeaking = false;
+      socket.emit('rtc:access-revoked', { conversationId, reason: 'USER_BLOCKED' });
+      return;
+    }
     const targetSockets = [...(io.sockets.adapter.rooms.get(room) ?? [])]
       .map(id => io.sockets.sockets.get(id))
       .filter(peer => peer?.data.userId === parsed.data.toUserId);
