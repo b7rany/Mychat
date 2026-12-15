@@ -26,11 +26,44 @@ class ConversationsScreen extends StatefulWidget {
 
 class _ConversationsScreenState extends State<ConversationsScreen> {
   final _api = AuthService();
+  final _notificationRealtime = AnnouncementRealtimeService();
+  int _unreadMentions = 0;
   List<dynamic> _items = [];
   bool _loading = true;
   String? _error;
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    _load();
+    _loadMentionCount();
+    _notificationRealtime.connect(
+      token: widget.session.token,
+      onMention: (event) {
+        final ids = (event['mentionedUserIds'] as List<dynamic>? ?? const []).whereType<String>();
+        if (!mounted || !ids.contains(widget.session.userId)) return;
+        setState(() => _unreadMentions++);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${event['senderName'] ?? 'عضو'} أشار إليك.'),
+          action: SnackBarAction(label: 'عرض', onPressed: () => Navigator.push(context,
+            MaterialPageRoute(builder: (_) => MentionNotificationsScreen(session: widget.session)))),
+        ));
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _notificationRealtime.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadMentionCount() async {
+    try {
+      final notifications = await _api.mentionNotifications(widget.session.token);
+      if (mounted) setState(() => _unreadMentions = notifications.where((item) =>
+        (item as Map)['readAt'] == null).length);
+    } on ApiException { }
+  }
 
   Future<void> _load() async {
     try {
@@ -187,8 +220,14 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     appBar: AppBar(
       title: const Text('استراحتي'),
       actions: [
-        IconButton(tooltip: 'الإشعارات والإشارات', onPressed: () => Navigator.push(context, MaterialPageRoute(
-          builder: (_) => MentionNotificationsScreen(session: widget.session))), icon: const Icon(Icons.notifications_outlined)),
+        IconButton(tooltip: 'الإشعارات والإشارات', onPressed: () async {
+          await Navigator.push(context, MaterialPageRoute(builder: (_) => MentionNotificationsScreen(session: widget.session)));
+          _loadMentionCount();
+        }, icon: Badge(
+          isLabelVisible: _unreadMentions > 0,
+          label: Text(_unreadMentions > 99 ? '99+' : '$_unreadMentions'),
+          child: const Icon(Icons.notifications_outlined),
+        )),
         IconButton(tooltip: 'المظهر واللغة', onPressed: widget.onSettingsTap, icon: const Icon(Icons.palette_outlined)),
         IconButton(tooltip: 'ملفي الشخصي والأمان', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileSettingsScreen(session: widget.session, onAccountDeleted: widget.onLogout))), icon: const Icon(Icons.account_circle_outlined)),
         IconButton(tooltip: 'الدعم الفني', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SupportCenterScreen(session: widget.session))), icon: const Icon(Icons.support_agent)),
