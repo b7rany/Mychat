@@ -168,6 +168,53 @@ class AuthService {
     }
   }
 
+  Future<Map<String, dynamic>> _authorizedGet(String path, String token) async {
+    late http.Response response;
+    try {
+      response = await _client.get(_uri(path), headers: {'Authorization': 'Bearer $token'})
+          .timeout(const Duration(seconds: 20));
+    } catch (_) { throw ApiException('تعذر الاتصال بالخادم.'); }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(_messageFor(data['error'] as String?), statusCode: response.statusCode);
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> _authorizedPost(String path, String token, Map<String, dynamic> body) async {
+    late http.Response response;
+    try {
+      response = await _client.post(_uri(path),
+        headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
+        body: jsonEncode(body)).timeout(const Duration(seconds: 20));
+    } catch (_) { throw ApiException('تعذر الاتصال بالخادم.'); }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(_messageFor(data['error'] as String?), statusCode: response.statusCode);
+    }
+    return data;
+  }
+
+  Future<List<dynamic>> conversations(String token) async =>
+      (await _authorizedGet('/api/conversations', token))['conversations'] as List<dynamic>;
+
+  Future<String> openPrivateConversation(String token, String publicId) async =>
+      (await _authorizedPost('/api/conversations/private', token, {'publicId': publicId}))['conversationId'] as String;
+
+  Future<String> createGroup(String token, String title, String description) async =>
+      ((await _authorizedPost('/api/conversations/groups', token, {'title': title, 'description': description}))['conversation'] as Map<String, dynamic>)['id'] as String;
+
+  Future<List<dynamic>> messages(String token, String conversationId) async =>
+      (await _authorizedGet('/api/conversations/$conversationId/messages', token))['messages'] as List<dynamic>;
+
+  Future<void> sendMessage(String token, String conversationId, String content) async {
+    await _authorizedPost('/api/conversations/$conversationId/messages', token, {'content': content});
+  }
+
+  Future<void> leaveConversation(String token, String conversationId) async {
+    await _authorizedPost('/api/conversations/$conversationId/leave', token, {});
+  }
+
   Future<Map<String, dynamic>> adminOverview(String token) async {
     late http.Response response;
     try {
