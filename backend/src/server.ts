@@ -292,6 +292,21 @@ const registerSchema = z.object({
   securityAnswer: z.string().trim().min(2).max(200)
 });
 
+app.get('/api/rtc/ice-servers', authenticate, asyncRoute(async (_req, res) => {
+  const iceServers: Array<Record<string, unknown>> = [
+    { urls: ['stun:stun.l.google.com:19302'] }
+  ];
+  const turnUrls = process.env.TURN_URL?.split(',').map(value => value.trim()).filter(Boolean) ?? [];
+  if (turnUrls.length > 0 && process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) {
+    iceServers.push({
+      urls: turnUrls,
+      username: process.env.TURN_USERNAME,
+      credential: process.env.TURN_CREDENTIAL
+    });
+  }
+  return res.json({ iceServers });
+}));
+
 app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'esterahaati-api' }));
 
 app.post('/api/auth/register', asyncRoute(async (req, res) => {
