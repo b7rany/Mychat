@@ -24,6 +24,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-esterahaati}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-esterahaati}?schema=public
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in backend/.env}
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?Set ADMIN_USERNAME in backend/.env}
+      ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:?Set ADMIN_INITIAL_PASSWORD in backend/.env}
       MEDIA_DIR: /app/uploads
     ports:
       - "8080:8080"
