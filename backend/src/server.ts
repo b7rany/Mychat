@@ -81,7 +81,7 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
 }));
 
 app.post('/api/auth/recovery-question', asyncRoute(async (req, res) => {
-  const parsed = z.object({ publicId: z.string().regex(/^\\d{3}$/) }).safeParse(req.body);
+  const parsed = z.object({ publicId: z.string().regex(/^\d{3}$/) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
   const user = await prisma.user.findUnique({
     where: { publicId: parsed.data.publicId },
@@ -93,7 +93,7 @@ app.post('/api/auth/recovery-question', asyncRoute(async (req, res) => {
 
 app.post('/api/auth/recover', asyncRoute(async (req, res) => {
   const parsed = z.object({
-    publicId: z.string().regex(/^\\d{3}$/),
+    publicId: z.string().regex(/^\d{3}$/),
     securityAnswer: z.string().trim().min(2).max(200),
     newPassword: z.string().min(10).max(128)
   }).safeParse(req.body);
