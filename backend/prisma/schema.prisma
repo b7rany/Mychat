@@ -147,6 +147,7 @@ model Message {
   mediaMimeType  String?
   mediaSize      Int?
   retentionExempted Boolean @default(false)
+  isAnnouncement Boolean @default(false)
 
   conversation  Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender        User         @relation(fields: [senderId], references: [id], onDelete: Restrict)
