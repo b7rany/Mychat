@@ -317,19 +317,21 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
 }
 
 class MemberHomeScreen extends StatelessWidget {
-  const MemberHomeScreen({super.key, required this.session, required this.onLogout});
+  const MemberHomeScreen({super.key, required this.session, required this.onLogout, required this.onSettingsTap});
   final AuthSession session;
   final VoidCallback onLogout;
+  final VoidCallback onSettingsTap;
 
   @override
   Widget build(BuildContext context) =>
-      ConversationsScreen(session: session, onLogout: onLogout);
+      ConversationsScreen(session: session, onLogout: onLogout, onSettingsTap: onSettingsTap);
 }
 
 class AdminDashboard extends StatefulWidget {
-  const AdminDashboard({super.key, required this.session, required this.onLogout});
+  const AdminDashboard({super.key, required this.session, required this.onLogout, required this.onSettingsTap});
   final AuthSession session;
   final VoidCallback onLogout;
+  final VoidCallback onSettingsTap;
   @override
   State<AdminDashboard> createState() => _AdminDashboardState();
 }
@@ -416,6 +418,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     appBar: AppBar(
       title: const Text('لوحة إدارة استراحتي'),
       actions: [
+        IconButton(onPressed: widget.onSettingsTap, tooltip: 'المظهر واللغة', icon: const Icon(Icons.palette_outlined)),
         IconButton(onPressed: _load, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
         IconButton(onPressed: widget.onLogout, icon: const Icon(Icons.logout)),
       ],
