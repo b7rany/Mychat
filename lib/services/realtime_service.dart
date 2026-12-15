@@ -85,3 +85,34 @@ class ConversationRealtimeService {
     _conversationId = null;
   }
 }
+
+
+class AnnouncementRealtimeService {
+  IO.Socket? _socket;
+
+  void connect({
+    required String token,
+    required void Function(Map<String, dynamic>) onAnnouncement,
+  }) {
+    dispose();
+    final socket = IO.io(
+      AuthService.baseUrl,
+      IO.OptionBuilder()
+          .setTransports(['websocket'])
+          .setAuth({'token': token})
+          .disableAutoConnect()
+          .build(),
+    );
+    _socket = socket;
+    socket.on('announcement:new', (dynamic raw) {
+      if (raw is Map) onAnnouncement(Map<String, dynamic>.from(raw));
+    });
+    socket.connect();
+  }
+
+  void dispose() {
+    _socket?.disconnect();
+    _socket?.dispose();
+    _socket = null;
+  }
+}
