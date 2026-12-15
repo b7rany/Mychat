@@ -660,6 +660,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     bool busy = true;
     bool mediaInitialized = false;
     bool transmitting = false;
+    bool pointerHeld = false;
     final media = RealtimeMediaService();
     Future<void> refreshState(StateSetter refresh) async {
       try {
@@ -712,6 +713,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
               },
             );
+            if (!pointerHeld) {
+              await media.leave();
+              mediaInitialized = false;
+              await startListening();
+              return;
+            }
             transmitting = true;
             if (mounted) refresh(() {});
           } catch (error) {
@@ -869,9 +876,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             const SizedBox(height: 12),
             if (ownSpeaking)
               Listener(
-                onPointerDown: enabled ? (_) => unawaited(startSpeaking()) : null,
-                onPointerUp: (_) => unawaited(stopSpeaking()),
-                onPointerCancel: (_) => unawaited(stopSpeaking()),
+                onPointerDown: enabled ? (_) { pointerHeld = true; unawaited(startSpeaking()); } : null,
+                onPointerUp: (_) { pointerHeld = false; unawaited(stopSpeaking()); },
+                onPointerCancel: (_) { pointerHeld = false; unawaited(stopSpeaking()); },
                 child: Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(vertical: 16),
