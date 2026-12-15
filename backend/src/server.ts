@@ -199,7 +199,7 @@ app.get('/api/conversations', authenticate, asyncRoute(async (req, res) => {
 }));
 
 app.post('/api/conversations/private', authenticate, asyncRoute(async (req, res) => {
-  const parsed = z.object({ publicId: z.string().regex(/^\\d{3}$/) }).safeParse(req.body);
+  const parsed = z.object({ publicId: z.string().regex(/^\d{3}$/) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
   const target = await prisma.user.findUnique({ where: { publicId: parsed.data.publicId } });
   if (!target || !target.isActive) return res.status(404).json({ error: 'USER_NOT_FOUND' });
@@ -251,7 +251,7 @@ app.post('/api/conversations/groups', authenticate, asyncRoute(async (req, res) 
 }));
 
 app.post('/api/conversations/:id/members', authenticate, asyncRoute(async (req, res) => {
-  const parsed = z.object({ publicId: z.string().regex(/^\\d{3}$/) }).safeParse(req.body);
+  const parsed = z.object({ publicId: z.string().regex(/^\d{3}$/) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
   const conversationId = String(req.params.id);
   const actor = await activeMembership(conversationId, req.auth!.userId);
