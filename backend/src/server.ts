@@ -351,6 +351,17 @@ async function groupMembership(conversationId: string, userId: string) {
   return { conversation, membership };
 }
 
+app.get('/api/conversations/:id/audio-settings', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  const [conversation, globalSetting] = await Promise.all([
+    prisma.conversation.findUnique({ where: { id: conversationId }, select: { audioMessagesEnabled: true } }),
+    prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } })
+  ]);
+  return res.json({ enabled: conversation?.audioMessagesEnabled ?? true, globallyEnabled: globalSetting?.audioMessagesEnabled ?? true });
+}));
+
 app.patch('/api/conversations/:id/audio-settings', authenticate, asyncRoute(async (req, res) => {
   const parsed = z.object({ enabled: z.boolean() }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
