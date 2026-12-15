@@ -317,6 +317,39 @@ class AuthService {
     });
   }
 
+  Future<void> setAdminBroadcastFeatures(String token, {bool? liveBroadcastEnabled, bool? screenSharingEnabled}) async {
+    await _authorizedPatch('/api/admin/broadcast', token, {
+      if (liveBroadcastEnabled != null) 'liveBroadcastEnabled': liveBroadcastEnabled,
+      if (screenSharingEnabled != null) 'screenSharingEnabled': screenSharingEnabled,
+    });
+  }
+
+  Future<Map<String, dynamic>> broadcastState(String token, String groupId) async =>
+      _authorizedGet('/api/conversations/$groupId/broadcast', token);
+
+  Future<Map<String, dynamic>> updateBroadcastSettings(String token, String groupId, {
+    bool? enabled, bool? screenSharingEnabled, bool? allowRequests,
+  }) async => _authorizedPatch('/api/conversations/$groupId/broadcast/settings', token, {
+    if (enabled != null) 'enabled': enabled,
+    if (screenSharingEnabled != null) 'screenSharingEnabled': screenSharingEnabled,
+    if (allowRequests != null) 'allowRequests': allowRequests,
+  });
+
+  Future<Map<String, dynamic>> startBroadcast(String token, String groupId) async =>
+      _authorizedPost('/api/conversations/$groupId/broadcast/start', token, {});
+
+  Future<void> endBroadcast(String token, String groupId) async =>
+      _authorizedPost('/api/conversations/$groupId/broadcast/end', token, {});
+
+  Future<Map<String, dynamic>> requestBroadcastSpeaker(String token, String groupId) async =>
+      _authorizedPost('/api/conversations/$groupId/broadcast/request', token, {});
+
+  Future<Map<String, dynamic>> decideBroadcastSpeaker(String token, String groupId, String requestId, String decision) async =>
+      _authorizedPatch('/api/conversations/$groupId/broadcast/requests/$requestId', token, {'decision': decision});
+
+  Future<void> stopBroadcastSpeaker(String token, String groupId, String userId) async =>
+      _authorizedPost('/api/conversations/$groupId/broadcast/stop-speaker', token, {'userId': userId});
+
 
 
   Future<Map<String, dynamic>> groupSettings(String token, String groupId) async =>
