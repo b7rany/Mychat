@@ -314,6 +314,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         setState(() => _typingName = event['typing'] == true
           ? (event['displayName'] as String? ?? 'عضو') : null);
       },
+      onMention: (event) {
+        if (!mounted) return;
+        final ids = (event['mentionedUserIds'] as List<dynamic>? ?? const []).whereType<String>();
+        if (!ids.contains(widget.session.userId)) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${event['senderName'] ?? 'عضو'} أشار إليك في المجموعة.'),
+          action: SnackBarAction(label: 'عرض', onPressed: () {
+            final targetId = event['messageId'];
+            final index = _messages.indexWhere((raw) => (raw as Map)['id'] == targetId);
+            if (index >= 0 && _scroll.hasClients) {
+              _scroll.animateTo(index * 90.0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+            }
+          }),
+        ));
+      },
       onRead: (event) {
         if (!mounted || event['userId'] == widget.session.userId) return;
         final readerId = event['userId'] as String?;
@@ -420,7 +435,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final value = _text.text;
     final at = value.lastIndexOf('@');
     if (at < 0) return;
-    final next = '${value.substring(0, at)}@$name ';
+    final token = name == 'all' ? '@all' : '@{$name}';
+    final next = '${value.substring(0, at)}$token ';
     _text.value = TextEditingValue(
       text: next,
       selection: TextSelection.collapsed(offset: next.length),
