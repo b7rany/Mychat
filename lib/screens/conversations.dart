@@ -669,6 +669,19 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       refreshingState = true;
       try {
         final value = await _api.pttState(widget.session.token, widget.conversationId);
+        final previousSpeakers = state?['speakers'] as List<dynamic>? ?? [];
+        final previousQueue = state?['queue'] as List<dynamic>? ?? [];
+        final nextSpeakers = value['speakers'] as List<dynamic>? ?? [];
+        final nextQueue = value['queue'] as List<dynamic>? ?? [];
+        final wasSpeaking = previousSpeakers.any((v) => (v as Map<String, dynamic>)['userId'] == widget.session.userId);
+        final isSpeaking = nextSpeakers.any((v) => (v as Map<String, dynamic>)['userId'] == widget.session.userId);
+        if (transmitting && !isSpeaking) {
+          await media.setMicrophoneEnabled(false);
+          transmitting = false;
+        }
+        if ((!wasSpeaking && isSpeaking) || (widget.myRole == 'OWNER' && nextQueue.length > previousQueue.length)) {
+          await SystemSound.play(SystemSoundType.alert);
+        }
         if (mounted) refresh(() { state = value; busy = false; });
       } on ApiException catch (e) {
         if (mounted) {
