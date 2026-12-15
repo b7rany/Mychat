@@ -11,6 +11,7 @@ class ConversationRealtimeService {
     required void Function(Map<String, dynamic>) onMessage,
     required void Function(Map<String, dynamic>) onTyping,
     void Function(Map<String, dynamic>)? onRead,
+    void Function(Map<String, dynamic>)? onMention,
     void Function(Map<String, dynamic>)? onPresence,
     void Function(Map<String, dynamic>)? onIncomingCall,
     void Function(Map<String, dynamic>)? onBroadcastStarted,
@@ -37,6 +38,11 @@ class ConversationRealtimeService {
     if (onRead != null) {
       socket.on('messages:read', (dynamic raw) {
         if (raw is Map) onRead(Map<String, dynamic>.from(raw));
+      });
+    }
+    if (onMention != null) {
+      socket.on('mention:new', (dynamic raw) {
+        if (raw is Map) onMention(Map<String, dynamic>.from(raw));
       });
     }
     if (onPresence != null) {
