@@ -1144,6 +1144,29 @@ app.patch('/api/admin/broadcast', authenticate, asyncRoute(async (req, res) => {
   const setting = await prisma.globalFeatureSetting.upsert({
     where: { id: 'global' }, create: { id: 'global', ...parsed.data }, update: parsed.data
   });
+  if (parsed.data.liveBroadcastEnabled === false) {
+    const active = await prisma.liveBroadcast.findMany({ where: { isActive: true }, select: { id: true, conversationId: true } });
+    await prisma.liveBroadcast.updateMany({
+      where: { isActive: true }, data: { isActive: false, endedAt: new Date(), screenSharerId: null }
+    });
+    for (const broadcast of active) {
+      io.to(`conversation:${broadcast.conversationId}`).emit('broadcast:ended', { broadcastId: broadcast.id });
+      io.to(`rtc:BROADCAST:${broadcast.conversationId}`).emit('broadcast:ended', { broadcastId: broadcast.id });
+      io.to(`rtc:SCREEN:${broadcast.conversationId}`).emit('broadcast:ended', { broadcastId: broadcast.id });
+    }
+  } else if (parsed.data.screenSharingEnabled === false) {
+    const active = await prisma.liveBroadcast.findMany({
+      where: { isActive: true, screenSharerId: { not: null } },
+      select: { conversationId: true, screenSharerId: true }
+    });
+    await prisma.liveBroadcast.updateMany({
+      where: { isActive: true }, data: { screenSharerId: null }
+    });
+    for (const broadcast of active) {
+      io.to(`rtc:SCREEN:${broadcast.conversationId}`).emit('screen:force-stop', { userId: broadcast.screenSharerId });
+      io.to(`conversation:${broadcast.conversationId}`).emit('broadcast:screen-sharer', { userId: null });
+    }
+  }
   return res.json({
     liveBroadcastEnabled: setting.liveBroadcastEnabled,
     screenSharingEnabled: setting.screenSharingEnabled
