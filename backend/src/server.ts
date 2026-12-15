@@ -145,8 +145,17 @@ io.on('connection', (socket) => {
             acknowledge?.({ success: false, error: 'PTT_PERMISSION_REQUIRED' }); return;
           }
         }
-      } else if (conversation.type !== 'PRIVATE') {
-        acknowledge?.({ success: false, error: 'PRIVATE_CALLS_ONLY' }); return;
+      } else {
+        if (conversation.type !== 'PRIVATE') {
+          acknowledge?.({ success: false, error: 'PRIVATE_CALLS_ONLY' }); return;
+        }
+        const settings = await prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } });
+        if (mode === 'CALL_AUDIO' && settings?.voiceCallsEnabled === false) {
+          acknowledge?.({ success: false, error: 'VOICE_CALLS_DISABLED' }); return;
+        }
+        if (mode === 'CALL_VIDEO' && settings?.videoCallsEnabled === false) {
+          acknowledge?.({ success: false, error: 'VIDEO_CALLS_DISABLED' }); return;
+        }
       }
       const room = `rtc:${mode}:${conversationId}`;
       const peers = [...(io.sockets.adapter.rooms.get(room) ?? [])]
@@ -159,6 +168,11 @@ io.on('connection', (socket) => {
       socket.data.rtcSpeaking = parsed.data.speaking === true;
       await socket.join(room);
       socket.to(room).emit('rtc:peer-joined', { userId, speaking: socket.data.rtcSpeaking });
+      if (mode === 'CALL_AUDIO' || mode === 'CALL_VIDEO') {
+        socket.to(`conversation:${conversationId}`).emit('rtc:incoming-call', {
+          conversationId, callerId: userId, mode
+        });
+      }
       acknowledge?.({ success: true, peers });
     } catch {
       acknowledge?.({ success: false, error: 'RTC_JOIN_FAILED' });
@@ -873,6 +887,24 @@ app.patch('/api/admin/ptt', authenticate, asyncRoute(async (req, res) => {
     update: { pttEnabled: parsed.data.enabled }
   });
   return res.json({ enabled: setting.pttEnabled });
+}));
+
+app.patch('/api/admin/calls', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const parsed = z.object({
+    voiceCallsEnabled: z.boolean().optional(),
+    videoCallsEnabled: z.boolean().optional()
+  }).refine(value => value.voiceCallsEnabled !== undefined || value.videoCallsEnabled !== undefined).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const setting = await prisma.globalFeatureSetting.upsert({
+    where: { id: 'global' },
+    create: { id: 'global', ...parsed.data },
+    update: parsed.data
+  });
+  return res.json({
+    voiceCallsEnabled: setting.voiceCallsEnabled,
+    videoCallsEnabled: setting.videoCallsEnabled
+  });
 }));
 
 app.post('/api/conversations/:id/ptt/request', authenticate, asyncRoute(async (req, res) => {
