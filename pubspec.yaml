@@ -17,6 +17,8 @@ dependencies:
   open_filex: ^4.7.0
   path_provider: ^2.1.5
   shared_preferences: ^2.5.3
+  package_info_plus: ^8.3.1
+  url_launcher: ^6.3.2
   record: ^6.1.2
   audioplayers: ^6.5.1
   http_parser: ^4.1.2
