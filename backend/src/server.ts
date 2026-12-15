@@ -1497,6 +1497,50 @@ app.patch('/api/conversations/:id/audio-settings', authenticate, asyncRoute(asyn
   return res.json({ success: true, enabled: conversation.audioMessagesEnabled });
 }));
 
+app.post('/api/reports', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({
+    targetUserId: z.string().min(1).max(128),
+    conversationId: z.string().min(1).max(128).optional(),
+    messageId: z.string().min(1).max(128).optional(),
+    reason: z.enum(['SPAM', 'HARASSMENT', 'INAPPROPRIATE', 'IMPERSONATION', 'OTHER']),
+    details: z.string().trim().max(1000).optional().default('')
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const data = parsed.data;
+  if (data.targetUserId === req.auth!.userId) return res.status(400).json({ error: 'CANNOT_REPORT_SELF' });
+  const target = await prisma.user.findUnique({ where: { id: data.targetUserId }, select: { id: true, isActive: true } });
+  if (!target) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  let conversationId = data.conversationId;
+  if (data.messageId) {
+    const message = await prisma.message.findUnique({
+      where: { id: data.messageId },
+      select: { id: true, senderId: true, conversationId: true, createdAt: true }
+    });
+    if (!message || message.senderId !== data.targetUserId) return res.status(404).json({ error: 'MESSAGE_NOT_FOUND' });
+    conversationId = message.conversationId;
+    const membership = await activeMembership(conversationId, req.auth!.userId);
+    if (!membership || message.createdAt < membership.joinedAt) return res.status(403).json({ error: 'NOT_A_MEMBER' });
+  } else if (conversationId) {
+    const [reporterMembership, targetMembership] = await Promise.all([
+      activeMembership(conversationId, req.auth!.userId),
+      activeMembership(conversationId, data.targetUserId)
+    ]);
+    if (!reporterMembership || !targetMembership) return res.status(403).json({ error: 'NOT_A_MEMBER' });
+  }
+  const report = await prisma.userReport.create({
+    data: {
+      reporterId: req.auth!.userId,
+      targetUserId: data.targetUserId,
+      conversationId,
+      messageId: data.messageId,
+      reason: data.reason,
+      details: data.details
+    },
+    select: { id: true, status: true, createdAt: true }
+  });
+  return res.status(201).json({ report });
+}));
+
 app.get('/api/users/:userId/block-status', authenticate, asyncRoute(async (req, res) => {
   const targetId = String(req.params.userId);
   if (targetId === req.auth!.userId) return res.json({ blocked: false, blockedByOther: false });
