@@ -331,3 +331,12 @@
 - Realtime privacy hardening: Socket.IO now rejects joining a private conversation when either participant has blocked the other; typing-start also checks block status and drops the socket from the room when access is no longer valid.
 
 - Private history access: the messages-history endpoint now denies loading private conversation history whenever either participant has blocked the other.
+
+
+
+## تشديد سياسة الحظر للمحادثات الخاصة (دفعة إضافية)
+- أصبح endpoint إيصالات القراءة يرفض تسجيل أو بث إيصالات قراءة في المحادثة الخاصة عند وجود حظر بين الطرفين.
+- أصبح endpoint تنزيل المرفقات الخاصة بالمحادثة يرفض الوصول إلى الوسائط عند وجود حظر متبادل، حتى لو بقي رابط الملف معروفاً.
+- عند حظر مستخدم، يبحث الخادم عن المحادثات الخاصة المشتركة ويخرج جلسات الطرفين فوراً من غرف المحادثة وWebRTC؛ يمنع ذلك استمرار استقبال الرسائل وإشارات الاتصال بعد الحظر.
+- تُخفى المحادثات الخاصة المحظورة من قائمة المحادثات، بما في ذلك معاينة آخر رسالة.
+- لم تُشغّل الاختبارات أو Flutter analyze أو عملية البناء؛ التحقق مؤجل إلى نهاية البرمجة كما طلب المستخدم.
