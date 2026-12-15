@@ -561,8 +561,15 @@ class AuthService {
     await _authorizedDelete('/api/conversations/$conversationId/messages/$messageId/pin', token);
   }
 
-  Future<Map<String, dynamic>> _authorizedDelete(String path, String token) async {
-    final response = await _client.delete(_uri(path), headers: {'Authorization': 'Bearer $token'}).timeout(const Duration(seconds: 20));
+  Future<Map<String, dynamic>> _authorizedDelete(String path, String token, {Map<String, dynamic>? body}) async {
+    final response = await _client.delete(
+      _uri(path),
+      headers: {
+        'Authorization': 'Bearer $token',
+        if (body != null) 'Content-Type': 'application/json',
+      },
+      body: body == null ? null : jsonEncode(body),
+    ).timeout(const Duration(seconds: 20));
     final data = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body) as Map<String, dynamic>;
     if (response.statusCode < 200 || response.statusCode >= 300) throw ApiException(_messageFor(data['error'] as String?), statusCode: response.statusCode);
     return data;
