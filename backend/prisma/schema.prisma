@@ -65,6 +65,7 @@ model Conversation {
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
   isActive    Boolean          @default(true)
+  audioMessagesEnabled Boolean @default(true)
 
   members     ConversationMember[]
   messages    Message[]
@@ -180,4 +181,10 @@ model PollVote {
 
   @@unique([pollId, userId])
   @@index([optionId])
+}
+
+model GlobalFeatureSetting {
+  id                  String   @id @default("global")
+  audioMessagesEnabled Boolean @default(true)
+  updatedAt           DateTime @updatedAt
 }
