@@ -1745,12 +1745,27 @@ class AnnouncementsScreen extends StatefulWidget {
 
 class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
   final _api = AuthService();
+  final _realtime = AnnouncementRealtimeService();
   List<dynamic> _items = [];
   bool _loading = true;
   String? _error;
 
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    _load();
+    _realtime.connect(token: widget.session.token, onAnnouncement: (item) {
+      if (!mounted || _items.any((existing) => (existing as Map)['id'] == item['id'])) return;
+      setState(() => _items = [item, ..._items]);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('إعلان جديد: ${item['title'] ?? ''}')));
+    });
+  }
+
+  @override
+  void dispose() {
+    _realtime.dispose();
+    super.dispose();
+  }
 
   Future<void> _load() async {
     try {
