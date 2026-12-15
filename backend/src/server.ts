@@ -1462,6 +1462,23 @@ app.patch('/api/conversations/:id/audio-settings', authenticate, asyncRoute(asyn
   return res.json({ success: true, enabled: conversation.audioMessagesEnabled });
 }));
 
+app.get('/api/conversations/:id/users/:userId/profile', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const targetUserId = String(req.params.userId);
+  const [viewerMembership, targetMembership] = await Promise.all([
+    activeMembership(conversationId, req.auth!.userId),
+    activeMembership(conversationId, targetUserId)
+  ]);
+  if (!viewerMembership) return res.status(403).json({ error: 'NOT_A_MEMBER' });
+  if (!targetMembership) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  const user = await prisma.user.findUnique({
+    where: { id: targetUserId },
+    select: { id: true, publicId: true, displayName: true, profileEmoji: true, bio: true, role: true, createdAt: true }
+  });
+  if (!user) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  return res.json({ user });
+}));
+
 app.get('/api/conversations/:id/members', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
