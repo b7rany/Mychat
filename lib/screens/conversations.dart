@@ -184,7 +184,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     appBar: AppBar(
       title: const Text('استراحتي'),
       actions: [
-        IconButton(tooltip: 'ملفي الشخصي والأمان', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileSettingsScreen(session: widget.session))), icon: const Icon(Icons.account_circle_outlined)),
+        IconButton(tooltip: 'ملفي الشخصي والأمان', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileSettingsScreen(session: widget.session, onAccountDeleted: widget.onLogout))), icon: const Icon(Icons.account_circle_outlined)),
         IconButton(tooltip: 'محادثة خاصة', onPressed: _newPrivate, icon: const Icon(Icons.person_add_alt_1)),
         IconButton(tooltip: 'الانضمام برمز دعوة', onPressed: _joinByInviteCode, icon: const Icon(Icons.vpn_key_outlined)),
         IconButton(tooltip: 'المجموعات العامة', onPressed: _browsePublicGroups, icon: const Icon(Icons.public)),
@@ -2115,8 +2115,9 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
 
 
 class ProfileSettingsScreen extends StatefulWidget {
-  const ProfileSettingsScreen({super.key, required this.session});
+  const ProfileSettingsScreen({super.key, required this.session, required this.onAccountDeleted});
   final AuthSession session;
+  final VoidCallback onAccountDeleted;
   @override
   State<ProfileSettingsScreen> createState() => _ProfileSettingsScreenState();
 }
@@ -2208,8 +2209,8 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
       try {
         await _api.deleteMyAccount(token: widget.session.token, password: password.text);
         if (mounted) {
+          onAccountDeleted();
           Navigator.of(context).popUntil((route) => route.isFirst);
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حذف الحساب.')));
         }
       } on ApiException catch (e) {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
