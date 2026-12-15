@@ -169,6 +169,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Timer? _timer;
   bool _sending = false;
   bool _recording = false;
+  bool _groupAudioEnabled = true;
+  bool _globalAudioEnabled = true;
   String? _recordingPath;
   String? _previewPath;
   String? _playingMessageId;
@@ -180,7 +182,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void initState() {
     super.initState();
     _load();
-    if (widget.isGroup) { _loadPins(); _loadPolls(); }
+    if (widget.isGroup) { _loadPins(); _loadPolls(); _loadAudioSettings(); }
     _timer = Timer.periodic(const Duration(seconds: 4), (_) => _load(silent: true));
   }
 
@@ -207,6 +209,29 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       }
     } on ApiException catch (e) {
       if (mounted && !silent) setState(() => _error = e.message);
+    }
+  }
+
+  Future<void> _loadAudioSettings() async {
+    try {
+      final settings = await _api.audioSettings(widget.session.token, widget.conversationId);
+      if (mounted) setState(() {
+        _groupAudioEnabled = settings['enabled'] == true;
+        _globalAudioEnabled = settings['globallyEnabled'] == true;
+      });
+    } on ApiException catch (_) {}
+  }
+
+  Future<void> _toggleGroupAudio() async {
+    final enabled = !_groupAudioEnabled;
+    try {
+      await _api.setGroupAudioEnabled(widget.session.token, widget.conversationId, enabled);
+      if (mounted) setState(() => _groupAudioEnabled = enabled);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(enabled ? 'تم تفعيل الرسائل الصوتية.' : 'تم تعطيل الرسائل الصوتية.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      await _loadAudioSettings();
     }
   }
 
@@ -493,7 +518,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   Future<void> _sendVoiceRecording() async {
     final path = _previewPath;
-    if (path == null || _sending) return;
+    if (path == null || _sending || (widget.isGroup && (!_groupAudioEnabled || !_globalAudioEnabled))) {
+      if (mounted && widget.isGroup) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('الرسائل الصوتية معطلة في هذه المجموعة أو من مدير التطبيق.')));
+      return;
+    }
     setState(() => _sending = true);
     try {
       await _api.uploadAudio(widget.session.token, widget.conversationId, path);
@@ -577,6 +606,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.title), actions: [
+      if (widget.isGroup && widget.myRole == 'OWNER') IconButton(
+        tooltip: _groupAudioEnabled ? 'تعطيل الرسائل الصوتية' : 'تفعيل الرسائل الصوتية',
+        onPressed: _toggleGroupAudio,
+        icon: Icon(_groupAudioEnabled ? Icons.mic : Icons.mic_off)),
       if (widget.isGroup) IconButton(tooltip: 'الاستطلاعات', onPressed: _showPolls, icon: const Icon(Icons.poll_outlined)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'إنشاء استطلاع', onPressed: _createPoll, icon: const Icon(Icons.add_chart)),
       if (widget.isGroup) IconButton(tooltip: 'الرسائل المثبتة', onPressed: _showPins, icon: const Icon(Icons.push_pin_outlined)),
