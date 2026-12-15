@@ -673,6 +673,13 @@ class AuthService {
     await _authorizedPost('/api/conversations/$conversationId/leave', token, {});
   }
 
+  Future<List<dynamic>> mentionNotifications(String token) async =>
+      (await _authorizedGet('/api/notifications/mentions', token))['mentions'] as List<dynamic>;
+
+  Future<void> markMentionNotificationRead(String token, String id) async {
+    await _authorizedPatch('/api/notifications/mentions/$id/read', token, {});
+  }
+
   Future<List<dynamic>> announcements(String token) async =>
       (await _authorizedGet('/api/announcements', token))['announcements'] as List<dynamic>;
 
