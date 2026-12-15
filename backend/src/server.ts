@@ -234,7 +234,8 @@ app.post('/api/conversations/private', authenticate, asyncRoute(async (req, res)
 app.post('/api/conversations/groups', authenticate, asyncRoute(async (req, res) => {
   const parsed = z.object({
     title: z.string().trim().min(2).max(80),
-    description: z.string().trim().max(300).optional()
+    description: z.string().trim().max(300).optional(),
+    isPublic: z.boolean().optional().default(false)
   }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
   const conversation = await prisma.conversation.create({
@@ -242,12 +243,52 @@ app.post('/api/conversations/groups', authenticate, asyncRoute(async (req, res) 
       type: 'GROUP',
       title: parsed.data.title,
       description: parsed.data.description,
+      isPublic: parsed.data.isPublic,
       createdById: req.auth!.userId,
       members: { create: { userId: req.auth!.userId, role: 'OWNER' } }
     },
     select: { id: true, title: true, description: true, createdAt: true }
   });
   return res.status(201).json({ conversation });
+}));
+
+
+app.get('/api/groups/public', authenticate, asyncRoute(async (req, res) => {
+  const groups = await prisma.conversation.findMany({
+    where: { type: 'GROUP', isPublic: true, isActive: true,
+      members: { none: { userId: req.auth!.userId, leftAt: null } } },
+    orderBy: { createdAt: 'desc' }, take: 100,
+    select: { id: true, title: true, description: true, createdAt: true,
+      _count: { select: { members: { where: { leftAt: null } } } } }
+  });
+  return res.json({ groups: groups.map(g => ({
+    id: g.id, title: g.title, description: g.description,
+    createdAt: g.createdAt, memberCount: g._count.members
+  })) });
+}));
+
+app.post('/api/groups/:id/join', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const group = await prisma.conversation.findFirst({
+    where: { id: conversationId, type: 'GROUP', isPublic: true, isActive: true },
+    select: { id: true }
+  });
+  if (!group) return res.status(404).json({ error: 'PUBLIC_GROUP_NOT_FOUND' });
+  const previous = await prisma.conversationMember.findUnique({
+    where: { conversationId_userId: { conversationId, userId: req.auth!.userId } }
+  });
+  if (previous?.leftAt === null) return res.status(409).json({ error: 'ALREADY_MEMBER' });
+  if (previous) {
+    await prisma.conversationMember.update({
+      where: { id: previous.id },
+      data: { joinedAt: new Date(), leftAt: null, role: 'MEMBER', isMuted: false, canPin: false }
+    });
+  } else {
+    await prisma.conversationMember.create({
+      data: { conversationId, userId: req.auth!.userId, role: 'MEMBER' }
+    });
+  }
+  return res.json({ success: true, conversationId });
 }));
 
 app.post('/api/conversations/:id/members', authenticate, asyncRoute(async (req, res) => {
