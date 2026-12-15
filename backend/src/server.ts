@@ -1100,6 +1100,7 @@ app.post('/api/conversations/:id/read', authenticate, asyncRoute(async (req, res
   const conversationId = String(req.params.id);
   const membership = await activeMembership(conversationId, req.auth!.userId);
   if (!membership) return res.status(403).json({ error: 'NOT_A_MEMBER' });
+  if (await privateConversationBlocked(conversationId, req.auth!.userId)) return res.status(403).json({ error: 'USER_BLOCKED' });
   const visibleMessages = await prisma.message.findMany({
     where: { id: { in: parsed.data.messageIds }, conversationId, createdAt: { gte: membership.joinedAt } },
     select: { id: true }
@@ -1951,6 +1952,19 @@ app.post('/api/users/:userId/block', authenticate, asyncRoute(async (req, res) =
     create: { blockerId: req.auth!.userId, blockedId: targetId },
     update: {}
   });
+  // Immediately close existing private chat and RTC sessions after a new block.
+  const privateConversations = await prisma.conversation.findMany({
+    where: {
+      type: 'PRIVATE',
+      members: { some: { userId: req.auth!.userId, leftAt: null } },
+      AND: [{ members: { some: { userId: targetId, leftAt: null } } }]
+    },
+    select: { id: true }
+  });
+  for (const conversation of privateConversations) {
+    await evictUserFromConversation(conversation.id, req.auth!.userId);
+    await evictUserFromConversation(conversation.id, targetId);
+  }
   return res.json({ success: true });
 }));
 
@@ -2248,6 +2262,7 @@ app.get('/api/conversations/:id/media/:filename', authenticate, asyncRoute(async
   const conversationId = String(req.params.id);
   const membership = await activeMembership(conversationId, req.auth!.userId);
   if (!membership) return res.status(403).json({ error: 'NOT_A_MEMBER' });
+  if (await privateConversationBlocked(conversationId, req.auth!.userId)) return res.status(403).json({ error: 'USER_BLOCKED' });
   const filename = path.basename(String(req.params.filename));
   const media = await prisma.message.findFirst({
     where: { conversationId, mediaPath: filename, createdAt: { gte: membership.joinedAt } },
