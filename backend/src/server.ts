@@ -16,7 +16,7 @@ const prisma = new PrismaClient();
 const app = express();
 const mediaDir = path.resolve(process.env.MEDIA_DIR ?? './uploads');
 mkdirSync(mediaDir, { recursive: true });
-const allowedMedia = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime', 'application/pdf', 'text/plain', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
+const allowedMedia = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime', 'application/pdf', 'text/plain', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'audio/mp4', 'audio/aac', 'audio/mpeg', 'audio/ogg', 'audio/wav', 'audio/webm']);
 const mediaUpload = multer({
   storage: multer.diskStorage({ destination: mediaDir, filename: (_req, file, cb) => cb(null, `${randomUUID()}${path.extname(file.originalname).slice(0, 12)}`) }),
   limits: { fileSize: 50 * 1024 * 1024, files: 1 },
@@ -557,7 +557,7 @@ app.post('/api/conversations/:id/attachments', authenticate, (req, res, next) =>
   }
   if (!req.file) return res.status(400).json({ error: 'INVALID_FILE' });
   const mime = req.file.mimetype;
-  const type = mime.startsWith('image/') ? 'IMAGE' : mime.startsWith('video/') ? 'VIDEO' : 'FILE';
+  const type = mime.startsWith('image/') ? 'IMAGE' : mime.startsWith('video/') ? 'VIDEO' : mime.startsWith('audio/') ? 'AUDIO' : 'FILE';
   const caption = typeof req.body.caption === 'string' ? req.body.caption.trim().slice(0, 1000) : '';
   const message = await prisma.message.create({
     data: {
