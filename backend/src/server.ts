@@ -429,6 +429,27 @@ app.patch('/api/me/security-question', authenticate, asyncRoute(async (req, res)
   return res.json({ success: true });
 }));
 
+app.post('/api/me/delete', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({ password: z.string().min(1).max(128) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const user = await prisma.user.findUnique({ where: { id: req.auth!.userId } });
+  if (!user || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) {
+    return res.status(401).json({ error: 'CURRENT_PASSWORD_INCORRECT' });
+  }
+  const [sentMessages, createdPolls, ownedGroups] = await Promise.all([
+    prisma.message.count({ where: { senderId: user.id } }),
+    prisma.poll.count({ where: { createdById: user.id } }),
+    prisma.conversation.count({ where: { createdById: user.id, type: 'GROUP', isActive: true } })
+  ]);
+  // Keep historical messages, polls and group ownership intact until the product's
+  // account-deletion data-retention policy is explicitly defined.
+  if (sentMessages > 0 || createdPolls > 0 || ownedGroups > 0) {
+    return res.status(409).json({ error: 'ACCOUNT_HISTORY_POLICY_REQUIRED' });
+  }
+  await prisma.user.delete({ where: { id: user.id } });
+  return res.json({ success: true });
+}));
+
 app.post('/api/auth/change-password', authenticate, asyncRoute(async (req, res) => {
   const schema = z.object({ currentPassword: z.string().min(1), newPassword: z.string().min(10).max(128) });
   const parsed = schema.safeParse(req.body);
