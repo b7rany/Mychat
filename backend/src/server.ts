@@ -454,6 +454,78 @@ app.delete('/api/conversations/:id/messages/:messageId/pin', authenticate, async
   return res.json({ success: true });
 }));
 
+
+const pollCreateSchema = z.object({
+  question: z.string().trim().min(3).max(240),
+  options: z.array(z.string().trim().min(1).max(100)).min(2).max(8)
+}).refine((value) => new Set(value.options.map((option) => option.toLocaleLowerCase())).size === value.options.length);
+
+app.get('/api/conversations/:id/polls', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  const polls = await prisma.poll.findMany({
+    where: { conversationId, createdAt: { gte: access.membership.joinedAt } },
+    orderBy: { createdAt: 'desc' },
+    include: {
+      createdBy: { select: { displayName: true } },
+      options: { include: { _count: { select: { votes: true } } } },
+      votes: { where: { userId: req.auth!.userId }, select: { optionId: true } },
+      _count: { select: { votes: true } }
+    }
+  });
+  return res.json({ polls: polls.map((poll) => ({
+    id: poll.id, question: poll.question, createdAt: poll.createdAt,
+    createdBy: poll.createdBy.displayName, totalVotes: poll._count.votes,
+    myVote: poll.votes[0]?.optionId ?? null,
+    options: poll.options.map((option) => ({ id: option.id, text: option.text, votes: option._count.votes }))
+  })) });
+}));
+
+app.post('/api/conversations/:id/polls', authenticate, asyncRoute(async (req, res) => {
+  const parsed = pollCreateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_POLL' });
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'POLL_CREATOR_OWNER_ONLY' });
+  const poll = await prisma.poll.create({
+    data: {
+      conversationId, createdById: req.auth!.userId, question: parsed.data.question,
+      options: { create: parsed.data.options.map((text) => ({ text })) }
+    },
+    select: { id: true, question: true, createdAt: true }
+  });
+  return res.status(201).json({ poll });
+}));
+
+app.post('/api/conversations/:id/polls/:pollId/vote', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({ optionId: z.string().min(1) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const conversationId = String(req.params.id);
+  const pollId = String(req.params.pollId);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  const poll = await prisma.poll.findFirst({
+    where: { id: pollId, conversationId, createdAt: { gte: access.membership.joinedAt } },
+    select: { id: true }
+  });
+  if (!poll) return res.status(404).json({ error: 'POLL_NOT_FOUND' });
+  const option = await prisma.pollOption.findFirst({ where: { id: parsed.data.optionId, pollId }, select: { id: true } });
+  if (!option) return res.status(400).json({ error: 'INVALID_POLL_OPTION' });
+  try {
+    await prisma.pollVote.create({
+      data: { pollId, optionId: option.id, userId: req.auth!.userId }
+    });
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') {
+      return res.status(409).json({ error: 'POLL_ALREADY_VOTED' });
+    }
+    throw error;
+  }
+  return res.json({ success: true });
+}));
+
 app.get('/api/admin/overview', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   const [users, activeUsers] = await Promise.all([
