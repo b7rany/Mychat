@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'package:http_parser/http_parser.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
 
@@ -350,6 +352,27 @@ class AuthService {
       return data['message'] as Map<String, dynamic>;
     } on ApiException { rethrow; } catch (_) {
       throw ApiException('تعذر رفع الملف. تحقق من الاتصال وحاول مجدداً.');
+    }
+  }
+
+  Future<Map<String, dynamic>> uploadAudio(String token, String conversationId, String filePath) async {
+    if (!await File(filePath).exists()) throw ApiException('تعذر العثور على التسجيل الصوتي.');
+    final request = http.MultipartRequest('POST', _uri('/api/conversations/$conversationId/attachments'));
+    request.headers['Authorization'] = 'Bearer $token';
+    request.files.add(await http.MultipartFile.fromPath(
+      'file', filePath, filename: filePath.split('/').last,
+      contentType: MediaType('audio', 'mp4'),
+    ));
+    try {
+      final streamed = await request.send().timeout(const Duration(minutes: 3));
+      final response = await http.Response.fromStream(streamed);
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiException(_messageFor(data['error'] as String?), statusCode: response.statusCode);
+      }
+      return data['message'] as Map<String, dynamic>;
+    } on ApiException { rethrow; } catch (_) {
+      throw ApiException('تعذر إرسال الرسالة الصوتية. تحقق من الاتصال وحاول مجدداً.');
     }
   }
 
