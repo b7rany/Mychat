@@ -325,3 +325,5 @@
 - أضيفت تنبيهات صوتية لحالات منح ميكروفون اضغط وتحدث وسحبه أو انتهاء مدته، وكذلك تغيّر حالة طلب الانتظار.
 
 - Personal block management: added `GET /api/users/blocked` to return the current user's blocked accounts with public profile details, plus the Flutter `blockedUsers` service method. A dedicated management screen is still pending.
+
+- Blocked accounts UI: added a profile/security settings entry and a dedicated list with profile emoji, public ID, pull-to-refresh, confirmation, and unblock action.
