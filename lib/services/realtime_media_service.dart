@@ -42,12 +42,14 @@ class RealtimeMediaService {
     _userId = userId;
 
     final wantsVideo = mode == 'CALL_VIDEO';
-    _localStream = await navigator.mediaDevices.getUserMedia({
-      'audio': true,
-      'video': wantsVideo,
-    });
-    for (final track in _localStream!.getAudioTracks()) {
-      track.enabled = speaking;
+    if (mode != 'PTT' || speaking) {
+      _localStream = await navigator.mediaDevices.getUserMedia({
+        'audio': true,
+        'video': wantsVideo,
+      });
+      for (final track in _localStream!.getAudioTracks()) {
+        track.enabled = speaking;
+      }
     }
 
     final socket = IO.io(
@@ -145,6 +147,11 @@ class RealtimeMediaService {
       for (final track in local.getTracks()) {
         await peer.addTrack(track, local);
       }
+    } else if (_mode == 'PTT') {
+      await peer.addTransceiver(
+        kind: RTCRtpMediaType.RTCRtpMediaTypeAudio,
+        init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly),
+      );
     }
     peer.onIceCandidate = (candidate) {
       if (candidate.candidate != null) {
