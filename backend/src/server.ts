@@ -131,6 +131,15 @@ io.on('connection', (socket) => {
         where: { id: conversationId }, select: { type: true, isActive: true }
       });
       if (!conversation?.isActive) { acknowledge?.({ success: false, error: 'CONVERSATION_UNAVAILABLE' }); return; }
+      if (conversation.type === 'PRIVATE') {
+        const participants = await prisma.conversationMember.findMany({
+          where: { conversationId, leftAt: null }, select: { userId: true }
+        });
+        const other = participants.find(member => member.userId !== userId);
+        if (other && await isBlockedBetween(userId, other.userId)) {
+          acknowledge?.({ success: false, error: 'USER_BLOCKED' }); return;
+        }
+      }
       if (mode === 'PTT') {
         if (conversation.type !== 'GROUP') { acknowledge?.({ success: false, error: 'GROUP_ONLY' }); return; }
         const ptt = await getPttState(conversationId);
@@ -473,6 +482,19 @@ app.post('/api/auth/change-password', authenticate, asyncRoute(async (req, res) 
 
 // Conversation membership is checked on every read/write request. joinedAt is the
 // visibility boundary: a returning member cannot retrieve messages from their absence.
+async function isBlockedBetween(userA: string, userB: string): Promise<boolean> {
+  const block = await prisma.userBlock.findFirst({
+    where: {
+      OR: [
+        { blockerId: userA, blockedId: userB },
+        { blockerId: userB, blockedId: userA }
+      ]
+    },
+    select: { id: true }
+  });
+  return block !== null;
+}
+
 async function activeMembership(conversationId: string, userId: string) {
   return prisma.conversationMember.findFirst({
     where: { conversationId, userId, leftAt: null },
@@ -514,6 +536,9 @@ app.post('/api/conversations/private', authenticate, asyncRoute(async (req, res)
   const target = await prisma.user.findUnique({ where: { publicId: parsed.data.publicId } });
   if (!target || !target.isActive) return res.status(404).json({ error: 'USER_NOT_FOUND' });
   if (target.id === req.auth!.userId) return res.status(400).json({ error: 'CANNOT_MESSAGE_SELF' });
+  if (await isBlockedBetween(req.auth!.userId, target.id)) {
+    return res.status(403).json({ error: 'USER_BLOCKED' });
+  }
 
   const existing = await prisma.conversation.findFirst({
     where: {
@@ -821,6 +846,16 @@ app.post('/api/conversations/:id/messages', authenticate, asyncRoute(async (req,
   const membership = await activeMembership(conversationId, req.auth!.userId);
   if (!membership) return res.status(403).json({ error: 'NOT_A_MEMBER' });
   if (membership.isMuted) return res.status(403).json({ error: 'MEMBER_MUTED' });
+  const conversation = await prisma.conversation.findUnique({
+    where: { id: conversationId },
+    select: { type: true, members: { where: { leftAt: null }, select: { userId: true } } }
+  });
+  if (conversation?.type === 'PRIVATE') {
+    const other = conversation.members.find(member => member.userId !== req.auth!.userId);
+    if (other && await isBlockedBetween(req.auth!.userId, other.userId)) {
+      return res.status(403).json({ error: 'USER_BLOCKED' });
+    }
+  }
   const message = await prisma.message.create({
     data: { conversationId, senderId: req.auth!.userId, content: parsed.data.content },
     include: { sender: { select: { id: true, publicId: true, displayName: true } } }
@@ -1460,6 +1495,35 @@ app.patch('/api/conversations/:id/audio-settings', authenticate, asyncRoute(asyn
     select: { audioMessagesEnabled: true }
   });
   return res.json({ success: true, enabled: conversation.audioMessagesEnabled });
+}));
+
+app.get('/api/users/:userId/block-status', authenticate, asyncRoute(async (req, res) => {
+  const targetId = String(req.params.userId);
+  if (targetId === req.auth!.userId) return res.json({ blocked: false, blockedByOther: false });
+  const [mine, theirs] = await Promise.all([
+    prisma.userBlock.findUnique({ where: { blockerId_blockedId: { blockerId: req.auth!.userId, blockedId: targetId } }, select: { id: true } }),
+    prisma.userBlock.findUnique({ where: { blockerId_blockedId: { blockerId: targetId, blockedId: req.auth!.userId } }, select: { id: true } })
+  ]);
+  return res.json({ blocked: !!mine, blockedByOther: !!theirs });
+}));
+
+app.post('/api/users/:userId/block', authenticate, asyncRoute(async (req, res) => {
+  const targetId = String(req.params.userId);
+  if (targetId === req.auth!.userId) return res.status(400).json({ error: 'CANNOT_BLOCK_SELF' });
+  const target = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true, isActive: true } });
+  if (!target?.isActive) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  await prisma.userBlock.upsert({
+    where: { blockerId_blockedId: { blockerId: req.auth!.userId, blockedId: targetId } },
+    create: { blockerId: req.auth!.userId, blockedId: targetId },
+    update: {}
+  });
+  return res.json({ success: true });
+}));
+
+app.delete('/api/users/:userId/block', authenticate, asyncRoute(async (req, res) => {
+  const targetId = String(req.params.userId);
+  await prisma.userBlock.deleteMany({ where: { blockerId: req.auth!.userId, blockedId: targetId } });
+  return res.json({ success: true });
 }));
 
 app.get('/api/conversations/:id/users/:userId/profile', authenticate, asyncRoute(async (req, res) => {
