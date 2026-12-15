@@ -94,6 +94,39 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
   }
 
 
+
+  Future<void> _joinByInviteCode() async {
+    final controller = TextEditingController();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('الانضمام برمز دعوة'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(labelText: 'الصق رمز الدعوة هنا'),
+          textDirection: TextDirection.ltr,
+          maxLength: 64,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: const Text('انضمام')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (code == null || code.isEmpty || !mounted) return;
+    try {
+      final result = await _api.joinByInvite(widget.session.token, code);
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('انضممت إلى مجموعة ${result['groupTitle'] ?? ''} بنجاح.')),
+      );
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _browsePublicGroups() async {
     try {
       final groups = await _api.publicGroups(widget.session.token);
@@ -147,6 +180,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       title: const Text('استراحتي'),
       actions: [
         IconButton(tooltip: 'محادثة خاصة', onPressed: _newPrivate, icon: const Icon(Icons.person_add_alt_1)),
+        IconButton(tooltip: 'الانضمام برمز دعوة', onPressed: _joinByInviteCode, icon: const Icon(Icons.vpn_key_outlined)),
         IconButton(tooltip: 'المجموعات العامة', onPressed: _browsePublicGroups, icon: const Icon(Icons.public)),
         IconButton(tooltip: 'إنشاء مجموعة', onPressed: _newGroup, icon: const Icon(Icons.group_add_outlined)),
         IconButton(tooltip: 'تحديث', onPressed: _load, icon: const Icon(Icons.refresh)),
@@ -479,7 +513,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     String? code;
     String? url;
     bool active = false;
-    bool loading = true;
+    bool loading = false;
     try {
       final status = await _api.groupInvite(widget.session.token, widget.conversationId);
       active = status['active'] == true;
@@ -513,7 +547,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
           }
         }
-        final inviteText = url ?? (code == null ? '' : 'رمز دعوة مجموعة ${widget.title}: $code');
+        final inviteText = code == null ? '' : (url == null ? 'دعوة للانضمام إلى مجموعة ${widget.title}. رمز الدعوة: $code' : 'دعوة للانضمام إلى مجموعة ${widget.title}: $url\\nرمز الدعوة: $code');
         return SafeArea(child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
