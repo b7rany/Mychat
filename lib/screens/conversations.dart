@@ -60,20 +60,28 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
   Future<void> _newGroup() async {
     final title = TextEditingController();
     final description = TextEditingController();
+    bool isPublic = false;
     final result = await showDialog<List<String>>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('إنشاء مجموعة'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
+      content: StatefulBuilder(builder: (ctx, refresh) => Column(mainAxisSize: MainAxisSize.min, children: [
         TextField(controller: title, maxLength: 80, decoration: const InputDecoration(labelText: 'اسم المجموعة')),
         TextField(controller: description, maxLength: 300, decoration: const InputDecoration(labelText: 'وصف المجموعة')),
-      ]),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('مجموعة عامة'),
+          subtitle: const Text('يمكن للأعضاء العثور عليها والانضمام إليها مباشرة.'),
+          value: isPublic,
+          onChanged: (value) => refresh(() => isPublic = value),
+        ),
+      ])),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, [title.text.trim(), description.text.trim()]), child: const Text('إنشاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, [title.text.trim(), description.text.trim(), isPublic.toString()]), child: const Text('إنشاء')),
       ],
     ));
     if (result == null || !mounted) { title.dispose(); description.dispose(); return; }
     try {
-      final id = await _api.createGroup(widget.session.token, result[0], result[1]);
+      final id = await _api.createGroup(widget.session.token, result[0], result[1], isPublic: result[2] == 'true');
       if (!mounted) return;
       await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(
         session: widget.session, conversationId: id, title: result[0], isGroup: true, myRole: 'OWNER', canPin: true)));
@@ -83,12 +91,61 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     } finally { title.dispose(); description.dispose(); }
   }
 
+
+  Future<void> _browsePublicGroups() async {
+    try {
+      final groups = await _api.publicGroups(widget.session.token);
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context, isScrollControlled: true, showDragHandle: true,
+        builder: (sheet) => SafeArea(child: SizedBox(
+          height: MediaQuery.sizeOf(sheet).height * .72,
+          child: groups.isEmpty
+            ? const Center(child: Text('لا توجد مجموعات عامة متاحة حالياً.'))
+            : ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  const Text('المجموعات العامة', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 12),
+                  ...groups.map((raw) {
+                    final group = raw as Map<String, dynamic>;
+                    return Card(child: ListTile(
+                      leading: const CircleAvatar(child: Icon(Icons.public)),
+                      title: Text(group['title'] as String? ?? 'مجموعة'),
+                      subtitle: Text('${group['description'] ?? ''}\nالأعضاء: ${group['memberCount'] ?? 0}'),
+                      isThreeLine: true,
+                      trailing: FilledButton(
+                        onPressed: () async {
+                          try {
+                            await _api.joinPublicGroup(widget.session.token, group['id'] as String);
+                            if (sheet.mounted) Navigator.pop(sheet);
+                            await _load();
+                            if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('انضممت إلى المجموعة بنجاح.')));
+                          } on ApiException catch (e) {
+                            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+                          }
+                        },
+                        child: const Text('انضمام'),
+                      ),
+                    ));
+                  }),
+                ],
+              ),
+        )),
+      );
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('استراحتي'),
       actions: [
         IconButton(tooltip: 'محادثة خاصة', onPressed: _newPrivate, icon: const Icon(Icons.person_add_alt_1)),
+        IconButton(tooltip: 'المجموعات العامة', onPressed: _browsePublicGroups, icon: const Icon(Icons.public)),
         IconButton(tooltip: 'إنشاء مجموعة', onPressed: _newGroup, icon: const Icon(Icons.group_add_outlined)),
         IconButton(tooltip: 'تحديث', onPressed: _load, icon: const Icon(Icons.refresh)),
         IconButton(tooltip: 'خروج', onPressed: widget.onLogout, icon: const Icon(Icons.logout)),
