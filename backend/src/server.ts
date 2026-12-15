@@ -1933,6 +1933,22 @@ app.post('/api/conversations/:id/attachments', authenticate, (req, res, next) =>
     if (req.file) { const fs = await import('node:fs/promises'); await fs.unlink(req.file.path).catch(() => undefined); }
     return res.status(403).json({ error: 'MEMBER_MUTED' });
   }
+  const account = await prisma.user.findUnique({ where: { id: req.auth!.userId }, select: { isActive: true, isWriteRestricted: true } });
+  if (!account?.isActive || account.isWriteRestricted) {
+    if (req.file) { const fs = await import('node:fs/promises'); await fs.unlink(req.file.path).catch(() => undefined); }
+    return res.status(403).json({ error: account?.isActive ? 'WRITING_RESTRICTED' : 'ACCOUNT_DISABLED' });
+  }
+  const privateConversation = await prisma.conversation.findUnique({
+    where: { id: conversationId },
+    select: { type: true, members: { where: { leftAt: null }, select: { userId: true } } }
+  });
+  if (privateConversation?.type === 'PRIVATE') {
+    const other = privateConversation.members.find(item => item.userId !== req.auth!.userId);
+    if (other && await isBlockedBetween(req.auth!.userId, other.userId)) {
+      if (req.file) { const fs = await import('node:fs/promises'); await fs.unlink(req.file.path).catch(() => undefined); }
+      return res.status(403).json({ error: 'USER_BLOCKED' });
+    }
+  }
   if (!req.file) return res.status(400).json({ error: 'INVALID_FILE' });
   const mime = req.file.mimetype;
   const category = mime.startsWith('image/') ? 'images' : mime.startsWith('video/') ? 'videos' : mime.startsWith('audio/') ? 'audio' : 'files';
