@@ -45,6 +45,7 @@ model User {
   role                  UserRole @default(MEMBER)
   forcePasswordChange   Boolean  @default(false)
   isActive              Boolean  @default(true)
+  lastSeenAt            DateTime?
   isWriteRestricted     Boolean  @default(false)
   warningCount          Int      @default(0)
   adminActionsTaken     AdminUserAction[] @relation("AdminActionActor")
