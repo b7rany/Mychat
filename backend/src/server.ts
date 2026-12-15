@@ -2371,6 +2371,45 @@ app.get('/api/admin/users', authenticate, asyncRoute(async (req, res) => {
   return res.json({ users });
 }));
 
+app.get('/api/admin/groups/:id/members', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const members = await prisma.conversationMember.findMany({
+    where: { conversationId: String(req.params.id), leftAt: null },
+    orderBy: [{ role: 'asc' }, { joinedAt: 'asc' }],
+    include: { user: { select: { id: true, publicId: true, displayName: true, role: true } } }
+  });
+  return res.json({ members: members.map(member => ({
+    userId: member.userId, publicId: member.user.publicId,
+    displayName: member.user.displayName, role: member.role, joinedAt: member.joinedAt
+  })) });
+}));
+
+app.patch('/api/admin/groups/:id/members/:userId/role', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const parsed = z.object({ role: z.enum(['OWNER', 'MODERATOR', 'MEMBER']) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const conversationId = String(req.params.id);
+  const userId = String(req.params.userId);
+  const membership = await prisma.conversationMember.findUnique({
+    where: { conversationId_userId: { conversationId, userId } },
+    select: { id: true, leftAt: true }
+  });
+  if (!membership || membership.leftAt) return res.status(404).json({ error: 'MEMBER_NOT_FOUND' });
+  await prisma.$transaction(async tx => {
+    if (parsed.data.role === 'OWNER') {
+      await tx.conversationMember.updateMany({
+        where: { conversationId, role: 'OWNER', leftAt: null, userId: { not: userId } },
+        data: { role: 'MEMBER' }
+      });
+    }
+    await tx.conversationMember.update({
+      where: { conversationId_userId: { conversationId, userId } },
+      data: { role: parsed.data.role }
+    });
+  });
+  return res.json({ success: true, role: parsed.data.role });
+}));
+
 app.get('/api/admin/groups', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   const groups = await prisma.conversation.findMany({
