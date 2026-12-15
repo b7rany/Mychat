@@ -116,7 +116,7 @@ io.on('connection', (socket) => {
   socket.on('rtc:join', async (raw: unknown, acknowledge?: (result: unknown) => void) => {
     const parsed = z.object({
       conversationId: z.string().min(1).max(128),
-      mode: z.enum(['PTT', 'CALL_AUDIO', 'CALL_VIDEO']),
+      mode: z.enum(['PTT', 'CALL_AUDIO', 'CALL_VIDEO', 'BROADCAST', 'SCREEN']),
       speaking: z.boolean().optional()
     }).safeParse(raw);
     if (!parsed.success) { acknowledge?.({ success: false, error: 'INVALID_RTC_SESSION' }); return; }
@@ -143,6 +143,36 @@ io.on('connection', (socket) => {
           });
           if (member?.pttMuted || (member?.pttBlockedUntil && member.pttBlockedUntil > new Date()) || !grant) {
             acknowledge?.({ success: false, error: 'PTT_PERMISSION_REQUIRED' }); return;
+          }
+        }
+      } else if (mode === 'BROADCAST' || mode === 'SCREEN') {
+        if (conversation.type !== 'GROUP') { acknowledge?.({ success: false, error: 'GROUP_ONLY' }); return; }
+        const [group, global] = await Promise.all([
+          prisma.conversation.findUnique({ where: { id: conversationId },
+            select: { liveBroadcastEnabled: true, screenSharingEnabled: true } }),
+          prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } })
+        ]);
+        const broadcast = await prisma.liveBroadcast.findFirst({
+          where: { conversationId, isActive: true }, orderBy: { startedAt: 'desc' }
+        });
+        if (!group?.liveBroadcastEnabled || global?.liveBroadcastEnabled === false || !broadcast) {
+          acknowledge?.({ success: false, error: 'BROADCAST_UNAVAILABLE' }); return;
+        }
+        if (mode === 'BROADCAST' && parsed.data.speaking === true && membership.role !== 'OWNER') {
+          const grant = await prisma.broadcastSpeakerRequest.findFirst({
+            where: { broadcastId: broadcast.id, userId, status: 'GRANTED' }, select: { id: true }
+          });
+          if (!grant) { acknowledge?.({ success: false, error: 'BROADCAST_SPEAKER_PERMISSION_REQUIRED' }); return; }
+        }
+        if (mode === 'SCREEN') {
+          if (!group.screenSharingEnabled || global?.screenSharingEnabled === false) {
+            acknowledge?.({ success: false, error: 'SCREEN_SHARING_DISABLED' }); return;
+          }
+          if (parsed.data.speaking === true) {
+            if (broadcast.screenSharerId && broadcast.screenSharerId !== userId) {
+              acknowledge?.({ success: false, error: 'SCREEN_ALREADY_SHARED' }); return;
+            }
+            await prisma.liveBroadcast.update({ where: { id: broadcast.id }, data: { screenSharerId: userId } });
           }
         }
       } else {
@@ -787,6 +817,138 @@ async function recordGroupLeave(conversationId: string, userId: string) {
   }
 }
 
+app.get('/api/conversations/:id/broadcast', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return pttError(res, access.error);
+  const [group, global, broadcast] = await Promise.all([
+    prisma.conversation.findUnique({ where: { id: conversationId },
+      select: { liveBroadcastEnabled: true, screenSharingEnabled: true, broadcastAllowRequests: true } }),
+    prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } }),
+    prisma.liveBroadcast.findFirst({
+      where: { conversationId, isActive: true }, orderBy: { startedAt: 'desc' },
+      include: { requests: { where: access.membership.role === 'OWNER' ? {} : { userId: req.auth!.userId },
+        orderBy: { createdAt: 'asc' }, include: { broadcast: { select: { id: true } } } }
+    })
+  ]);
+  return res.json({
+    enabled: group?.liveBroadcastEnabled !== false && global?.liveBroadcastEnabled !== false,
+    screenSharingEnabled: group?.screenSharingEnabled !== false && global?.screenSharingEnabled !== false,
+    allowRequests: group?.broadcastAllowRequests !== false,
+    broadcast
+  });
+}));
+
+app.patch('/api/conversations/:id/broadcast/settings', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return pttError(res, access.error);
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const parsed = z.object({
+    enabled: z.boolean().optional(),
+    screenSharingEnabled: z.boolean().optional(),
+    allowRequests: z.boolean().optional()
+  }).refine(v => v.enabled !== undefined || v.screenSharingEnabled !== undefined || v.allowRequests !== undefined).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const data: { liveBroadcastEnabled?: boolean; screenSharingEnabled?: boolean; broadcastAllowRequests?: boolean } = {};
+  if (parsed.data.enabled !== undefined) data.liveBroadcastEnabled = parsed.data.enabled;
+  if (parsed.data.screenSharingEnabled !== undefined) data.screenSharingEnabled = parsed.data.screenSharingEnabled;
+  if (parsed.data.allowRequests !== undefined) data.broadcastAllowRequests = parsed.data.allowRequests;
+  const group = await prisma.conversation.update({ where: { id: conversationId }, data });
+  return res.json({
+    enabled: group.liveBroadcastEnabled,
+    screenSharingEnabled: group.screenSharingEnabled,
+    allowRequests: group.broadcastAllowRequests
+  });
+}));
+
+app.post('/api/conversations/:id/broadcast/start', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return pttError(res, access.error);
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const [group, global, active] = await Promise.all([
+    prisma.conversation.findUnique({ where: { id: conversationId }, select: { liveBroadcastEnabled: true, broadcastAllowRequests: true } }),
+    prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } }),
+    prisma.liveBroadcast.findFirst({ where: { conversationId, isActive: true } })
+  ]);
+  if (!group?.liveBroadcastEnabled || global?.liveBroadcastEnabled === false) return res.status(403).json({ error: 'BROADCAST_DISABLED' });
+  if (active) return res.status(409).json({ error: 'BROADCAST_ALREADY_ACTIVE' });
+  const broadcast = await prisma.liveBroadcast.create({
+    data: { conversationId, startedById: req.auth!.userId, allowRequests: group.broadcastAllowRequests }
+  });
+  io.to(`conversation:${conversationId}`).emit('broadcast:started', { broadcastId: broadcast.id, startedById: req.auth!.userId });
+  return res.status(201).json({ broadcast });
+}));
+
+app.post('/api/conversations/:id/broadcast/end', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return pttError(res, access.error);
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const active = await prisma.liveBroadcast.findFirst({ where: { conversationId, isActive: true } });
+  if (!active) return res.status(404).json({ error: 'NO_ACTIVE_BROADCAST' });
+  await prisma.liveBroadcast.update({ where: { id: active.id }, data: { isActive: false, endedAt: new Date(), screenSharerId: null } });
+  io.to(`conversation:${conversationId}`).emit('broadcast:ended', { broadcastId: active.id });
+  io.to(`rtc:BROADCAST:${conversationId}`).emit('broadcast:ended', { broadcastId: active.id });
+  io.to(`rtc:SCREEN:${conversationId}`).emit('broadcast:ended', { broadcastId: active.id });
+  return res.json({ success: true });
+}));
+
+app.post('/api/conversations/:id/broadcast/request', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return pttError(res, access.error);
+  const [group, global, broadcast] = await Promise.all([
+    prisma.conversation.findUnique({ where: { id: conversationId }, select: { liveBroadcastEnabled: true } }),
+    prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } }),
+    prisma.liveBroadcast.findFirst({ where: { conversationId, isActive: true } })
+  ]);
+  if (!group?.liveBroadcastEnabled || global?.liveBroadcastEnabled === false || !broadcast) return res.status(403).json({ error: 'BROADCAST_UNAVAILABLE' });
+  if (!broadcast.allowRequests) return res.status(403).json({ error: 'BROADCAST_REQUESTS_DISABLED' });
+  const request = await prisma.broadcastSpeakerRequest.upsert({
+    where: { broadcastId_userId: { broadcastId: broadcast.id, userId: req.auth!.userId } },
+    create: { broadcastId: broadcast.id, userId: req.auth!.userId },
+    update: { status: 'PENDING', decidedAt: null, createdAt: new Date() }
+  });
+  io.to(`conversation:${conversationId}`).emit('broadcast:request', { userId: req.auth!.userId, requestId: request.id });
+  return res.status(201).json({ request });
+}));
+
+app.patch('/api/conversations/:id/broadcast/requests/:requestId', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return pttError(res, access.error);
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const parsed = z.object({ decision: z.enum(['GRANT', 'REJECT']) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const active = await prisma.liveBroadcast.findFirst({ where: { conversationId, isActive: true } });
+  if (!active) return res.status(404).json({ error: 'NO_ACTIVE_BROADCAST' });
+  const request = await prisma.broadcastSpeakerRequest.update({
+    where: { id: String(req.params.requestId) },
+    data: { status: parsed.data.decision === 'GRANT' ? 'GRANTED' : 'REJECTED', decidedAt: new Date() }
+  });
+  io.to(`conversation:${conversationId}`).emit('broadcast:request-updated', { userId: request.userId, status: request.status });
+  return res.json({ request });
+}));
+
+app.post('/api/conversations/:id/broadcast/stop-speaker', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return pttError(res, access.error);
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const parsed = z.object({ userId: z.string().min(1) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const active = await prisma.liveBroadcast.findFirst({ where: { conversationId, isActive: true } });
+  if (!active) return res.status(404).json({ error: 'NO_ACTIVE_BROADCAST' });
+  await prisma.broadcastSpeakerRequest.updateMany({
+    where: { broadcastId: active.id, userId: parsed.data.userId, status: 'GRANTED' },
+    data: { status: 'REVOKED', decidedAt: new Date() }
+  });
+  io.to(`rtc:BROADCAST:${conversationId}`).emit('broadcast:force-stop', { userId: parsed.data.userId });
+  return res.json({ success: true });
+}));
+
 app.get('/api/conversations/:id/group-settings', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
@@ -904,6 +1066,22 @@ app.patch('/api/admin/calls', authenticate, asyncRoute(async (req, res) => {
   return res.json({
     voiceCallsEnabled: setting.voiceCallsEnabled,
     videoCallsEnabled: setting.videoCallsEnabled
+  });
+}));
+
+app.patch('/api/admin/broadcast', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const parsed = z.object({
+    liveBroadcastEnabled: z.boolean().optional(),
+    screenSharingEnabled: z.boolean().optional()
+  }).refine(value => value.liveBroadcastEnabled !== undefined || value.screenSharingEnabled !== undefined).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const setting = await prisma.globalFeatureSetting.upsert({
+    where: { id: 'global' }, create: { id: 'global', ...parsed.data }, update: parsed.data
+  });
+  return res.json({
+    liveBroadcastEnabled: setting.liveBroadcastEnabled,
+    screenSharingEnabled: setting.screenSharingEnabled
   });
 }));
 
@@ -1349,7 +1527,9 @@ app.get('/api/features', authenticate, asyncRoute(async (_req, res) => {
     audioMessagesEnabled: setting?.audioMessagesEnabled ?? true,
     pttEnabled: setting?.pttEnabled ?? true,
     voiceCallsEnabled: setting?.voiceCallsEnabled ?? true,
-    videoCallsEnabled: setting?.videoCallsEnabled ?? true
+    videoCallsEnabled: setting?.videoCallsEnabled ?? true,
+    liveBroadcastEnabled: setting?.liveBroadcastEnabled ?? true,
+    screenSharingEnabled: setting?.screenSharingEnabled ?? true
   });
 }));
 
