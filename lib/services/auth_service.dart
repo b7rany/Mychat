@@ -660,6 +660,13 @@ class AuthService {
   Future<List<dynamic>> adminSupportTickets(String token) async =>
       (await _authorizedGet('/api/admin/support/tickets', token))['tickets'] as List<dynamic>;
 
+  Future<List<dynamic>> adminSupportMessages(String token, String ticketId) async =>
+      supportMessages(token, ticketId);
+
+  Future<void> adminReplySupport(String token, String ticketId, String content) async {
+    await sendSupportMessage(token, ticketId, content);
+  }
+
   Future<void> setAdminSupportTicketStatus(String token, String ticketId, String status) async {
     await _authorizedPatch('/api/admin/support/tickets/$ticketId', token, {'status': status});
   }
