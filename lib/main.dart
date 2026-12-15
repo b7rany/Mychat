@@ -96,8 +96,8 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
               onSettingsTap: _showSettings,
             )
           : _session!.isAdmin
-              ? AdminDashboard(session: _session!, onLogout: _logout)
-              : MemberHomeScreen(session: _session!, onLogout: _logout),
+              ? AdminDashboard(session: _session!, onLogout: _logout, onSettingsTap: _showSettings)
+              : MemberHomeScreen(session: _session!, onLogout: _logout, onSettingsTap: _showSettings),
     );
   }
 
