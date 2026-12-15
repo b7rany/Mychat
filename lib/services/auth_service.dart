@@ -748,6 +748,9 @@ class AuthService {
     await _authorizedDelete('/api/admin/groups/$id', token);
   }
 
+  Future<List<dynamic>> adminUserActions(String token, String userId) async =>
+      (await _authorizedGet('/api/admin/users/$userId/actions', token))['actions'] as List<dynamic>;
+
   Future<void> adminModerateUser(String token, String userId, String action, {String note = ''}) async {
     await _authorizedPatch('/api/admin/users/$userId/action', token, {'action': action, 'note': note});
   }
