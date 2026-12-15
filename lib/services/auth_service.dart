@@ -480,6 +480,21 @@ class AuthService {
   Future<Map<String, dynamic>> conversationUserProfile(String token, String conversationId, String userId) async =>
       (await _authorizedGet('/api/conversations/$conversationId/users/$userId/profile', token))['user'] as Map<String, dynamic>;
 
+  Future<Map<String, dynamic>> submitUserReport({
+    required String token,
+    required String targetUserId,
+    required String reason,
+    String? conversationId,
+    String? messageId,
+    String details = '',
+  }) async => _authorizedPost('/api/reports', token, {
+    'targetUserId': targetUserId,
+    'reason': reason,
+    if (conversationId != null) 'conversationId': conversationId,
+    if (messageId != null) 'messageId': messageId,
+    'details': details,
+  });
+
   Future<Map<String, dynamic>> userBlockStatus(String token, String userId) async =>
       _authorizedGet('/api/users/$userId/block-status', token);
 
