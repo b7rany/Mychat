@@ -584,6 +584,38 @@ class _AdminUsersScreenState extends State<_AdminUsersScreen> {
     }
   }
 
+  Future<void> _history(String id, String name) async {
+    try {
+      final actions = await _api.adminUserActions(widget.session.token, id);
+      if (!mounted) return;
+      await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+        title: Text('سجل إجراءات $name'),
+        content: SizedBox(width: double.maxFinite, child: actions.isEmpty
+          ? const Text('لا توجد إجراءات إدارية مسجلة.')
+          : ListView(shrinkWrap: true, children: actions.map((raw) {
+            final item = Map<String, dynamic>.from(raw as Map);
+            final admin = Map<String, dynamic>.from(item['admin'] as Map);
+            final action = switch (item['action']) {
+              'WARN' => 'تحذير',
+              'RESTRICT_WRITING' => 'تقييد الكتابة',
+              'RESTORE_WRITING' => 'رفع تقييد الكتابة',
+              'BAN' => 'حظر الحساب',
+              'UNBAN' => 'إعادة تفعيل الحساب',
+              _ => item['action']?.toString() ?? 'إجراء',
+            };
+            return ListTile(
+              dense: true,
+              title: Text(action),
+              subtitle: Text('بواسطة ${admin['displayName'] ?? 'مدير'} • ${item['createdAt'] ?? ''}${(item['note'] as String? ?? '').isEmpty ? '' : '\n${item['note']}'}'),
+            );
+          }).toList())),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق'))],
+      ));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _action(String id, String action) async {
     try {
       await _api.adminModerateUser(widget.session.token, id, action);
@@ -608,8 +640,10 @@ class _AdminUsersScreenState extends State<_AdminUsersScreen> {
           final user = Map<String, dynamic>.from(_users[index] as Map);
           final id = user['id'] as String;
           return Card(child: ListTile(
+            onTap: () => _history(id, user['displayName'] as String? ?? 'عضو'),
             title: Text('${user['displayName']} • ${user['publicId'] ?? '—'}'),
-            subtitle: Text('${user['isActive'] == true ? 'نشط' : 'محظور'} • ${user['isWriteRestricted'] == true ? 'مقيّد الكتابة' : 'الكتابة متاحة'} • تحذيرات: ${user['warningCount'] ?? 0}'),
+            subtitle: Text('${user['isActive'] == true ? 'نشط' : 'محظور'} • ${user['isWriteRestricted'] == true ? 'مقيّد الكتابة' : 'الكتابة متاحة'} • تحذيرات: ${user['warningCount'] ?? 0}\nاضغط لعرض سجل الإجراءات'),
+            isThreeLine: true,
             trailing: PopupMenuButton<String>(
               onSelected: (value) => _action(id, value),
               itemBuilder: (_) => [
