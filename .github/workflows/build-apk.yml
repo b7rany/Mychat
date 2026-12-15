@@ -71,13 +71,11 @@ jobs:
               app_plugin = "    id 'com.google.gms.google-services'"
           s = settings.read_text()
           if "com.google.gms.google-services" not in s:
-              s = s.replace("plugins {", "plugins {
-" + settings_plugin, 1)
+              s = s.replace("plugins {", "plugins {\\n" + settings_plugin, 1)
               settings.write_text(s)
           a = app.read_text()
           if "com.google.gms.google-services" not in a:
-              a = a.replace("plugins {", "plugins {
-" + app_plugin, 1)
+              a = a.replace("plugins {", "plugins {\\n" + app_plugin, 1)
               app.write_text(a)
           PY
 
