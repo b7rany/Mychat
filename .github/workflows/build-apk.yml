@@ -22,8 +22,29 @@ jobs:
       - name: Generate Android platform files
         run: flutter create --platforms=android --project-name esterahaati .
 
-      - name: Add microphone permission
-        run: sed -i '/<application/i\    <uses-permission android:name="android.permission.RECORD_AUDIO" />' android/app/src/main/AndroidManifest.xml
+      - name: Add audio, camera, and notification permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          content = manifest.read_text()
+          permissions = [
+              "android.permission.INTERNET",
+              "android.permission.RECORD_AUDIO",
+              "android.permission.MODIFY_AUDIO_SETTINGS",
+              "android.permission.CAMERA",
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.FOREGROUND_SERVICE",
+              "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+              "android.permission.FOREGROUND_SERVICE_CAMERA",
+              "android.permission.BLUETOOTH_CONNECT",
+          ]
+          for permission in permissions:
+              tag = f'<uses-permission android:name="{permission}" />'
+              if tag not in content:
+                  content = content.replace("<application", f"    {tag}\\n    <application", 1)
+          manifest.write_text(content)
+          PY
 
       - name: Install dependencies
         run: flutter pub get
