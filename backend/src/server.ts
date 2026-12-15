@@ -327,6 +327,132 @@ app.post('/api/conversations/:id/leave', authenticate, asyncRoute(async (req, re
   return res.json({ success: true });
 }));
 
+
+async function groupMembership(conversationId: string, userId: string) {
+  const [conversation, membership] = await Promise.all([
+    prisma.conversation.findUnique({ where: { id: conversationId }, select: { type: true, isActive: true } }),
+    activeMembership(conversationId, userId)
+  ]);
+  if (!conversation || !conversation.isActive || conversation.type !== 'GROUP') return { error: 'GROUP_NOT_FOUND' as const };
+  if (!membership) return { error: 'NOT_A_MEMBER' as const };
+  return { conversation, membership };
+}
+
+app.get('/api/conversations/:id/members', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  const members = await prisma.conversationMember.findMany({
+    where: { conversationId, leftAt: null },
+    orderBy: [{ role: 'asc' }, { joinedAt: 'asc' }],
+    include: { user: { select: { id: true, publicId: true, displayName: true } } }
+  });
+  return res.json({ members: members.map((m) => ({
+    userId: m.user.id, publicId: m.user.publicId, displayName: m.user.displayName,
+    role: m.role, canPin: m.canPin, joinedAt: m.joinedAt
+  })) });
+}));
+
+app.patch('/api/conversations/:id/members/:userId/role', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({ role: z.enum(['MODERATOR', 'MEMBER']) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const conversationId = String(req.params.id);
+  const targetUserId = String(req.params.userId);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const target = await prisma.conversationMember.findFirst({
+    where: { conversationId, userId: targetUserId, leftAt: null }
+  });
+  if (!target || target.role === 'OWNER') return res.status(404).json({ error: 'MEMBER_NOT_FOUND' });
+  const updated = await prisma.conversationMember.update({
+    where: { id: target.id },
+    data: { role: parsed.data.role, ...(parsed.data.role === 'MEMBER' ? { canPin: false } : {}) }
+  });
+  return res.json({ success: true, role: updated.role, canPin: updated.canPin });
+}));
+
+app.patch('/api/conversations/:id/members/:userId/pin-permission', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({ canPin: z.boolean() }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const conversationId = String(req.params.id);
+  const targetUserId = String(req.params.userId);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const target = await prisma.conversationMember.findFirst({
+    where: { conversationId, userId: targetUserId, leftAt: null, role: 'MODERATOR' }
+  });
+  if (!target) return res.status(404).json({ error: 'MODERATOR_NOT_FOUND' });
+  await prisma.conversationMember.update({ where: { id: target.id }, data: { canPin: parsed.data.canPin } });
+  return res.json({ success: true, canPin: parsed.data.canPin });
+}));
+
+app.delete('/api/conversations/:id/members/:userId', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const targetUserId = String(req.params.userId);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  const target = await prisma.conversationMember.findFirst({
+    where: { conversationId, userId: targetUserId, leftAt: null }
+  });
+  if (!target || target.role === 'OWNER') return res.status(404).json({ error: 'MEMBER_NOT_FOUND' });
+  const isOwner = access.membership.role === 'OWNER';
+  const isModerator = access.membership.role === 'MODERATOR';
+  if (!isOwner && !isModerator) return res.status(403).json({ error: 'GROUP_MODERATOR_ONLY' });
+  if (isModerator && target.role !== 'MEMBER') return res.status(403).json({ error: 'CANNOT_REMOVE_MODERATOR' });
+  await prisma.conversationMember.update({ where: { id: target.id }, data: { leftAt: new Date() } });
+  return res.json({ success: true });
+}));
+
+app.get('/api/conversations/:id/pins', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  const pins = await prisma.pinnedMessage.findMany({
+    where: { conversationId, message: { createdAt: { gte: access.membership.joinedAt }, deletedAt: null } },
+    orderBy: { pinnedAt: 'desc' },
+    include: {
+      message: { include: { sender: { select: { id: true, displayName: true } } } },
+      pinnedBy: { select: { displayName: true } }
+    }
+  });
+  return res.json({ pins });
+}));
+
+app.post('/api/conversations/:id/messages/:messageId/pin', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const messageId = String(req.params.messageId);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  const mayPin = access.membership.role === 'OWNER' ||
+    (access.membership.role === 'MODERATOR' && access.membership.canPin);
+  if (!mayPin) return res.status(403).json({ error: 'PIN_PERMISSION_REQUIRED' });
+  const message = await prisma.message.findFirst({
+    where: { id: messageId, conversationId, createdAt: { gte: access.membership.joinedAt }, deletedAt: null },
+    select: { id: true }
+  });
+  if (!message) return res.status(404).json({ error: 'MESSAGE_NOT_FOUND' });
+  await prisma.pinnedMessage.upsert({
+    where: { conversationId_messageId: { conversationId, messageId } },
+    create: { conversationId, messageId, pinnedByUserId: req.auth!.userId },
+    update: { pinnedByUserId: req.auth!.userId, pinnedAt: new Date() }
+  });
+  return res.json({ success: true });
+}));
+
+app.delete('/api/conversations/:id/messages/:messageId/pin', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const messageId = String(req.params.messageId);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  const mayPin = access.membership.role === 'OWNER' ||
+    (access.membership.role === 'MODERATOR' && access.membership.canPin);
+  if (!mayPin) return res.status(403).json({ error: 'PIN_PERMISSION_REQUIRED' });
+  await prisma.pinnedMessage.deleteMany({ where: { conversationId, messageId } });
+  return res.json({ success: true });
+}));
+
 app.get('/api/admin/overview', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   const [users, activeUsers] = await Promise.all([
