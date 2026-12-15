@@ -67,11 +67,16 @@ model Conversation {
   updatedAt   DateTime         @updatedAt
   isActive    Boolean          @default(true)
   audioMessagesEnabled Boolean @default(true)
+  pttEnabled Boolean @default(true)
   isPublic Boolean @default(false)
+  pttEnabled Boolean @default(true)
+  pttMode String @default("SINGLE_SPEAKER")
+  pttDurationSeconds Int @default(30)
 
   members     ConversationMember[]
   joinRequests GroupJoinRequest[]
   invite GroupInvite?
+  pttRequests PttRequest[]
   messages    Message[]
   pinnedMessages PinnedMessage[]
   polls       Poll[]
@@ -89,6 +94,7 @@ model ConversationMember {
   leftAt         DateTime?
   isMuted        Boolean     @default(false)
   canPin         Boolean     @default(false)
+  canPttDirectly Boolean     @default(false)
 
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -219,4 +225,19 @@ model GroupInvite {
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@index([tokenHash, revokedAt])
+}
+
+model PttRequest {
+  id             String   @id @default(cuid())
+  conversationId String
+  userId         String
+  status         String   @default("PENDING")
+  requestedAt    DateTime @default(now())
+  decidedAt      DateTime?
+  expiresAt      DateTime?
+  decidedById    String?
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, status, requestedAt])
+  @@index([userId, status])
 }
