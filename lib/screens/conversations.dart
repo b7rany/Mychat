@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import '../services/auth_service.dart';
 import '../services/realtime_service.dart';
+import '../services/realtime_media_service.dart';
 
 class ConversationsScreen extends StatefulWidget {
   const ConversationsScreen({super.key, required this.session, required this.onLogout});
@@ -657,6 +658,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Future<void> _showPttPanel() async {
     Map<String, dynamic>? state;
     bool busy = true;
+    bool mediaInitialized = false;
+    bool transmitting = false;
+    final media = RealtimeMediaService();
     Future<void> refreshState(StateSetter refresh) async {
       try {
         final value = await _api.pttState(widget.session.token, widget.conversationId);
@@ -672,6 +676,75 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       context: context, isScrollControlled: true, showDragHandle: true,
       builder: (sheet) => StatefulBuilder(builder: (sheet, refresh) {
         Future<void> load() => refreshState(refresh);
+        Future<void> startListening() async {
+          if (mediaInitialized || state?['enabled'] != true) return;
+          mediaInitialized = true;
+          try {
+            await media.join(
+              token: widget.session.token,
+              conversationId: widget.conversationId,
+              userId: widget.session.userId,
+              mode: 'PTT',
+              speaking: false,
+              onRemoteStream: (_, __) {},
+              onPeerLeft: (_) {},
+              onError: (message) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+              },
+            );
+          } catch (error) {
+            mediaInitialized = false;
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر الاتصال الصوتي: $error')));
+          }
+        }
+        Future<void> startSpeaking() async {
+          if (transmitting || state?['enabled'] != true) return;
+          try {
+            await media.join(
+              token: widget.session.token,
+              conversationId: widget.conversationId,
+              userId: widget.session.userId,
+              mode: 'PTT',
+              speaking: true,
+              onRemoteStream: (_, __) {},
+              onPeerLeft: (_) {},
+              onError: (message) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+              },
+            );
+            transmitting = true;
+            if (mounted) refresh(() {});
+          } catch (error) {
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تشغيل الميكروفون: $error')));
+          }
+        }
+        Future<void> stopSpeaking() async {
+          if (!transmitting) return;
+          transmitting = false;
+          await media.leave();
+          mediaInitialized = false;
+          try {
+            await media.join(
+              token: widget.session.token,
+              conversationId: widget.conversationId,
+              userId: widget.session.userId,
+              mode: 'PTT',
+              speaking: false,
+              onRemoteStream: (_, __) {},
+              onPeerLeft: (_) {},
+              onError: (message) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+              },
+            );
+            mediaInitialized = true;
+          } catch (_) {}
+          try {
+            await _api.cancelPttRequest(widget.session.token, widget.conversationId);
+            await load();
+          } on ApiException catch (e) {
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+          }
+        }
         Future<void> requestMic() async {
           try {
             await _api.requestPtt(widget.session.token, widget.conversationId);
@@ -773,6 +846,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           }
         }
         if (state == null && busy) { unawaited(load()); }
+        if (state != null && state!['enabled'] == true && !mediaInitialized && !transmitting) {
+          unawaited(startListening());
+        }
         final speakers = state?['speakers'] as List<dynamic>? ?? [];
         final queue = state?['queue'] as List<dynamic>? ?? [];
         final enabled = state?['enabled'] == true;
@@ -791,11 +867,32 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             Text(!enabled ? 'الميزة معطلة من مدير التطبيق أو إعداد المجموعة.' :
               'النمط: ${state?['mode'] == 'ALL_AT_ONCE' ? 'التحدث للجميع' : 'متحدث واحد'} • المدة: ${state?['durationSeconds'] ?? 30} ثانية'),
             const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: !enabled ? null : (ownPending || ownSpeaking ? cancelMic : requestMic),
-              icon: Icon(ownSpeaking ? Icons.mic : ownPending ? Icons.hourglass_top : Icons.record_voice_over),
-              label: Text(ownSpeaking ? 'إيقاف الميكروفون' : ownPending ? 'إلغاء طلب التحدث' : 'طلب الميكروفون'),
-            ),
+            if (ownSpeaking)
+              Listener(
+                onPointerDown: enabled ? (_) => unawaited(startSpeaking()) : null,
+                onPointerUp: (_) => unawaited(stopSpeaking()),
+                onPointerCancel: (_) => unawaited(stopSpeaking()),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  decoration: BoxDecoration(
+                    color: transmitting ? Theme.of(context).colorScheme.errorContainer : Theme.of(context).colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(children: [
+                    Icon(transmitting ? Icons.mic : Icons.mic_none, size: 30),
+                    const SizedBox(height: 4),
+                    Text(transmitting ? 'تتحدث الآن — ارفع إصبعك للإيقاف' : 'اضغط باستمرار للتحدث',
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  ]),
+                ),
+              )
+            else
+              FilledButton.icon(
+                onPressed: !enabled ? null : (ownPending ? cancelMic : requestMic),
+                icon: Icon(ownPending ? Icons.hourglass_top : Icons.front_hand),
+                label: Text(ownPending ? 'إلغاء طلب التحدث' : 'طلب الميكروفون'),
+              ),
             const SizedBox(height: 16),
             Text('المتحدثون الآن (${speakers.length})', style: const TextStyle(fontWeight: FontWeight.bold)),
             if (speakers.isEmpty) const ListTile(title: Text('لا يوجد متحدثون حالياً.')),
@@ -838,6 +935,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ));
       }),
     );
+    await media.dispose();
   }
 
   Future<void> _showJoinRequests() async {
