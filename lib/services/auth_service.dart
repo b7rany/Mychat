@@ -643,6 +643,27 @@ class AuthService {
     await _authorizedPost('/api/conversations/$conversationId/leave', token, {});
   }
 
+  Future<List<dynamic>> supportTickets(String token) async =>
+      (await _authorizedGet('/api/support/tickets', token))['tickets'] as List<dynamic>;
+
+  Future<List<dynamic>> supportMessages(String token, String ticketId) async =>
+      (await _authorizedGet('/api/support/tickets/$ticketId/messages', token))['messages'] as List<dynamic>;
+
+  Future<void> createSupportTicket(String token, String subject, String message) async {
+    await _authorizedPost('/api/support/tickets', token, {'subject': subject, 'message': message});
+  }
+
+  Future<void> sendSupportMessage(String token, String ticketId, String content) async {
+    await _authorizedPost('/api/support/tickets/$ticketId/messages', token, {'content': content});
+  }
+
+  Future<List<dynamic>> adminSupportTickets(String token) async =>
+      (await _authorizedGet('/api/admin/support/tickets', token))['tickets'] as List<dynamic>;
+
+  Future<void> setAdminSupportTicketStatus(String token, String ticketId, String status) async {
+    await _authorizedPatch('/api/admin/support/tickets/$ticketId', token, {'status': status});
+  }
+
   Future<void> adminModerateUser(String token, String userId, String action, {String note = ''}) async {
     await _authorizedPatch('/api/admin/users/$userId/action', token, {'action': action, 'note': note});
   }
