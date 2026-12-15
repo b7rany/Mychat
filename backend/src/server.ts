@@ -191,6 +191,7 @@ async function evictUserFromConversation(conversationId: string, userId: string)
 
 io.on('connection', (socket) => {
   const userId = socket.data.userId as string;
+  void socket.join(`user:${userId}`);
   const alreadyOnline = [...io.sockets.sockets.values()].some(client => client.id !== socket.id && client.data.userId === userId);
   if (!alreadyOnline) {
     void prisma.conversationMember.findMany({
@@ -1715,6 +1716,14 @@ app.post('/api/admin/announcements', authenticate, asyncRoute(async (req, res) =
     data: { ...parsed.data, createdById: req.auth.userId },
     select: { id: true, title: true, body: true, audience: true, conversationId: true, createdAt: true }
   });
+  const audienceUserIds = parsed.data.audience === 'ALL'
+    ? (await prisma.user.findMany({ where: { isActive: true }, select: { id: true } })).map(user => user.id)
+    : (await prisma.conversationMember.findMany({
+        where: { conversationId: parsed.data.conversationId!, leftAt: null },
+        select: { userId: true }
+      })).map(member => member.userId);
+  const payload = { ...announcement, kind: 'ANNOUNCEMENT' };
+  for (const recipientId of audienceUserIds) io.to(`user:${recipientId}`).emit('announcement:new', payload);
   return res.status(201).json({ announcement });
 }));
 
