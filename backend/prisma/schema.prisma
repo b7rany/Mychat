@@ -69,7 +69,6 @@ model Conversation {
   audioMessagesEnabled Boolean @default(true)
   pttEnabled Boolean @default(true)
   isPublic Boolean @default(false)
-  pttEnabled Boolean @default(true)
   pttMode String @default("SINGLE_SPEAKER")
   pttDurationSeconds Int @default(30)
   memberEventsEnabled Boolean @default(true)
@@ -98,6 +97,8 @@ model ConversationMember {
   isMuted        Boolean     @default(false)
   canPin         Boolean     @default(false)
   canPttDirectly Boolean     @default(false)
+  pttMuted       Boolean     @default(false)
+  pttBlockedUntil DateTime?
 
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -199,6 +200,7 @@ model PollVote {
 model GlobalFeatureSetting {
   id                  String   @id @default("global")
   audioMessagesEnabled Boolean @default(true)
+  pttEnabled Boolean @default(true)
   updatedAt           DateTime @updatedAt
 }
 
