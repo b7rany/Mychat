@@ -1644,6 +1644,26 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
   bool _screenJoining = false, _screenJoined = false, _sharingScreen = false;
   String? _error;
 
+  void _handleMediaError(String message) {
+    if (!mounted) return;
+    setState(() {
+      if (message == 'BROADCAST_FORCE_STOP' || message == 'BROADCAST_ENDED') {
+        _speaking = false;
+        _audioJoined = false;
+      }
+      if (message == 'SCREEN_FORCE_STOP') {
+        _sharingScreen = false;
+        _screenJoined = false;
+        _screenRenderer.srcObject = null;
+      }
+    });
+    if (message != 'BROADCAST_ENDED') {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+        message == 'BROADCAST_FORCE_STOP' ? 'تم سحب صلاحية الميكروفون.' :
+        message == 'SCREEN_FORCE_STOP' ? 'أوقف مدير المجموعة مشاركة الشاشة.' : message)));
+    }
+  }
+
   bool get _isOwner => widget.myRole == 'OWNER';
   Map<String, dynamic>? get _broadcast => _state?['broadcast'] as Map<String, dynamic>?;
   bool get _active => _broadcast?['isActive'] == true;
@@ -1681,7 +1701,7 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
         token: widget.session.token, conversationId: widget.conversationId,
         userId: widget.session.userId, mode: 'BROADCAST', speaking: false,
         onRemoteStream: (_, __) {}, onPeerLeft: (_) {},
-        onError: (message) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message))); },
+        onError: _handleMediaError,
       );
       _audioJoined = true;
     } catch (error) {
@@ -1699,7 +1719,7 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
         userId: widget.session.userId, mode: 'SCREEN', speaking: false,
         onRemoteStream: (_, stream) { if (mounted) { _screenRenderer.srcObject = stream; setState(() {}); } },
         onPeerLeft: (_) { if (mounted) setState(() => _screenRenderer.srcObject = null); },
-        onError: (message) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message))); },
+        onError: _handleMediaError,
       );
       _screenJoined = true;
     } catch (error) {
@@ -1752,7 +1772,7 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
         token: widget.session.token, conversationId: widget.conversationId,
         userId: widget.session.userId, mode: 'BROADCAST', speaking: true,
         onRemoteStream: (_, __) {}, onPeerLeft: (_) {},
-        onError: (message) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message))); },
+        onError: _handleMediaError,
       );
       _speaking = true;
       if (mounted) setState(() {});
@@ -1788,7 +1808,7 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
         userId: widget.session.userId, mode: 'SCREEN', speaking: true,
         onRemoteStream: (_, stream) { if (mounted) { _screenRenderer.srcObject = stream; setState(() {}); } },
         onPeerLeft: (_) {},
-        onError: (message) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message))); },
+        onError: _handleMediaError,
       );
       _sharingScreen = true;
       _screenJoined = true;
