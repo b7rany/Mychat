@@ -71,6 +71,7 @@ model Conversation {
 
   members     ConversationMember[]
   joinRequests GroupJoinRequest[]
+  invite GroupInvite?
   messages    Message[]
   pinnedMessages PinnedMessage[]
   polls       Poll[]
@@ -205,4 +206,17 @@ model GroupJoinRequest {
 
   @@unique([conversationId, userId])
   @@index([conversationId, status, createdAt])
+}
+
+model GroupInvite {
+  id             String    @id @default(cuid())
+  conversationId String    @unique
+  tokenHash      String    @unique
+  createdById    String
+  createdAt      DateTime  @default(now())
+  revokedAt      DateTime?
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([tokenHash, revokedAt])
 }
