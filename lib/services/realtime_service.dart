@@ -11,6 +11,8 @@ class ConversationRealtimeService {
     required void Function(Map<String, dynamic>) onMessage,
     required void Function(Map<String, dynamic>) onTyping,
     void Function(Map<String, dynamic>)? onIncomingCall,
+    void Function(Map<String, dynamic>)? onBroadcastStarted,
+    void Function(Map<String, dynamic>)? onBroadcastEnded,
   }) {
     dispose();
     _conversationId = conversationId;
@@ -33,6 +35,16 @@ class ConversationRealtimeService {
     if (onIncomingCall != null) {
       socket.on('rtc:incoming-call', (dynamic raw) {
         if (raw is Map) onIncomingCall(Map<String, dynamic>.from(raw));
+      });
+    }
+    if (onBroadcastStarted != null) {
+      socket.on('broadcast:started', (dynamic raw) {
+        if (raw is Map) onBroadcastStarted(Map<String, dynamic>.from(raw));
+      });
+    }
+    if (onBroadcastEnded != null) {
+      socket.on('broadcast:ended', (dynamic raw) {
+        if (raw is Map) onBroadcastEnded(Map<String, dynamic>.from(raw));
       });
     }
     socket.connect();
