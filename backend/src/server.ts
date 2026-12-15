@@ -486,12 +486,18 @@ app.get('/api/conversations/:id/polls', authenticate, asyncRoute(async (req, res
       _count: { select: { votes: true } }
     }
   });
-  return res.json({ polls: polls.map((poll) => ({
-    id: poll.id, question: poll.question, createdAt: poll.createdAt,
-    createdBy: poll.createdBy.displayName, totalVotes: poll._count.votes,
-    myVote: poll.votes[0]?.optionId ?? null,
-    options: poll.options.map((option) => ({ id: option.id, text: option.text, votes: option._count.votes }))
-  })) });
+  return res.json({ polls: polls.map((poll) => {
+    const myVote = poll.votes[0]?.optionId ?? null;
+    // Results are deliberately withheld until this member casts their vote.
+    return {
+      id: poll.id, question: poll.question, createdAt: poll.createdAt,
+      createdBy: poll.createdBy.displayName, totalVotes: myVote ? poll._count.votes : null,
+      myVote,
+      options: poll.options.map((option) => ({
+        id: option.id, text: option.text, votes: myVote ? option._count.votes : null
+      }))
+    };
+  }) });
 }));
 
 app.post('/api/conversations/:id/polls', authenticate, asyncRoute(async (req, res) => {
