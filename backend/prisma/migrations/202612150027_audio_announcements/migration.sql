@@ -1,0 +1,1 @@
+ALTER TABLE "Message" ADD COLUMN "isAnnouncement" BOOLEAN NOT NULL DEFAULT false;
