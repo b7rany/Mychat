@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "lib/**"
+      - "lib/**"\n      - "test/**"
       - "pubspec.yaml"
       - ".github/workflows/build-apk.yml"
 
