@@ -304,6 +304,30 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         setState(() => _typingName = event['typing'] == true
           ? (event['displayName'] as String? ?? 'عضو') : null);
       },
+      onRead: (event) {
+        if (!mounted || event['userId'] == widget.session.userId) return;
+        final readerId = event['userId'] as String?;
+        final readerName = event['displayName'] as String? ?? 'عضو';
+        final readAt = event['readAt'] as String? ?? DateTime.now().toIso8601String();
+        final ids = (event['messageIds'] as List<dynamic>? ?? const []).whereType<String>().toSet();
+        if (readerId == null || ids.isEmpty) return;
+        setState(() {
+          _messages = _messages.map((raw) {
+            final message = Map<String, dynamic>.from(raw as Map);
+            if (!ids.contains(message['id'])) return message;
+            final reads = List<dynamic>.from(message['reads'] as List<dynamic>? ?? const []);
+            if (!reads.any((item) => item is Map && item['userId'] == readerId)) {
+              reads.add({
+                'userId': readerId,
+                'readAt': readAt,
+                'user': {'displayName': readerName},
+              });
+            }
+            message['reads'] = reads;
+            return message;
+          }).toList();
+        });
+      },
       onIncomingCall: _handleIncomingCall,
       onBroadcastStarted: (_) {
         unawaited(SystemSound.play(SystemSoundType.alert));
