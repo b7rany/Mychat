@@ -486,6 +486,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
       Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.video_library)), title: const Text('إرسال الفيديو'), value: _videosEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(videos: v))),
       Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.attach_file)), title: const Text('إرسال الملفات والمستندات'), value: _filesEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(files: v))),
       Card(child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.backup_outlined)),
+        title: const Text('النسخ الاحتياطي والاستعادة'),
+        subtitle: const Text('نسخة يدوية الآن، ومراجعة النسخ اليومية واستعادتها.'),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminBackupsScreen(session: widget.session))),
+      )),
+      Card(child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.campaign_outlined)),
         title: const Text('الإعلانات العامة'),
         subtitle: const Text('نشر إعلان داخل التطبيق أو لمجموعة محددة.'),
@@ -518,6 +525,92 @@ class _AdminDashboardState extends State<AdminDashboard> {
         onChanged: _savingPtt ? null : _setPttEnabled,
       )),
     ]),
+  );
+}
+
+class _AdminBackupsScreen extends StatefulWidget {
+  const _AdminBackupsScreen({required this.session});
+  final AuthSession session;
+  @override
+  State<_AdminBackupsScreen> createState() => _AdminBackupsScreenState();
+}
+
+class _AdminBackupsScreenState extends State<_AdminBackupsScreen> {
+  final _api = AuthService();
+  List<dynamic> _items = [];
+  bool _loading = true;
+  bool _working = false;
+
+  @override
+  void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    try {
+      final items = await _api.adminBackups(widget.session.token);
+      if (mounted) setState(() { _items = items; _loading = false; });
+    } on ApiException catch (e) {
+      if (mounted) { setState(() => _loading = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))); }
+    }
+  }
+
+  Future<void> _create() async {
+    setState(() => _working = true);
+    try {
+      final backup = await _api.createAdminBackup(widget.session.token);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تم إنشاء النسخة ${backup['filename']}')));
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally { if (mounted) setState(() => _working = false); }
+  }
+
+  Future<void> _restore(String filename) async {
+    final confirm = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('تأكيد استعادة النسخة'),
+      content: const Text('سيتم استبدال بيانات قاعدة البيانات الحالية بمحتويات النسخة المحددة. لا يمكن التراجع عن ذلك.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('استعادة')),
+      ],
+    ));
+    if (confirm != true) return;
+    setState(() => _working = true);
+    try {
+      await _api.restoreAdminBackup(widget.session.token, filename);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تمت استعادة النسخة. قد تحتاج إلى تسجيل الدخول مجدداً.')));
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally { if (mounted) setState(() => _working = false); }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('النسخ الاحتياطي'), actions: [
+      IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+    ]),
+    floatingActionButton: FloatingActionButton.extended(
+      onPressed: _working ? null : _create,
+      icon: const Icon(Icons.backup),
+      label: Text(_working ? 'جارٍ التنفيذ...' : 'إنشاء نسخة الآن'),
+    ),
+    body: _loading ? const Center(child: CircularProgressIndicator())
+      : _items.isEmpty ? const Center(child: Text('لا توجد نسخ احتياطية بعد.'))
+      : ListView.builder(itemCount: _items.length, itemBuilder: (context, index) {
+        final item = Map<String, dynamic>.from(_items[index] as Map);
+        final filename = item['filename'] as String;
+        final size = ((item['sizeBytes'] as num? ?? 0) / (1024 * 1024)).toStringAsFixed(2);
+        return Card(child: ListTile(
+          leading: const CircleAvatar(child: Icon(Icons.archive_outlined)),
+          title: Text(filename),
+          subtitle: Text('$size MB • ${item['createdAt'] ?? ''}'),
+          trailing: IconButton(
+            tooltip: 'استعادة النسخة',
+            onPressed: _working ? null : () => _restore(filename),
+            icon: const Icon(Icons.restore),
+          ),
+        ));
+      }),
   );
 }
 
