@@ -701,6 +701,7 @@ class _AdminBackupsScreen extends StatefulWidget {
 class _AdminBackupsScreenState extends State<_AdminBackupsScreen> {
   final _api = AuthService();
   List<dynamic> _items = [];
+  List<dynamic> _groups = [];
   bool _loading = true;
   bool _working = false;
 
@@ -794,8 +795,11 @@ class _AdminAnnouncementsScreenState extends State<_AdminAnnouncementsScreen> {
 
   Future<void> _load() async {
     try {
-      final items = await _api.adminAnnouncements(widget.session.token);
-      if (mounted) setState(() { _items = items; _loading = false; });
+      final results = await Future.wait([
+        _api.adminAnnouncements(widget.session.token),
+        _api.adminGroups(widget.session.token),
+      ]);
+      if (mounted) setState(() { _items = results[0]; _groups = results[1]; _loading = false; });
     } on ApiException catch (e) {
       if (mounted) { setState(() => _loading = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))); }
     }
@@ -804,20 +808,41 @@ class _AdminAnnouncementsScreenState extends State<_AdminAnnouncementsScreen> {
   Future<void> _create() async {
     final title = TextEditingController();
     final body = TextEditingController();
-    final result = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+    String audience = 'ALL';
+    String? conversationId;
+    final result = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
       title: const Text('إعلان جديد'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         TextField(controller: title, maxLength: 120, decoration: const InputDecoration(labelText: 'عنوان الإعلان')),
         TextField(controller: body, minLines: 3, maxLines: 6, decoration: const InputDecoration(labelText: 'نص الإعلان')),
+        DropdownButtonFormField<String>(
+          value: audience,
+          decoration: const InputDecoration(labelText: 'الجمهور'),
+          items: const [
+            DropdownMenuItem(value: 'ALL', child: Text('جميع الأعضاء')),
+            DropdownMenuItem(value: 'GROUP', child: Text('مجموعة محددة')),
+          ],
+          onChanged: (value) => refresh(() { audience = value ?? 'ALL'; conversationId = null; }),
+        ),
+        if (audience == 'GROUP')
+          DropdownButtonFormField<String>(
+            value: conversationId,
+            decoration: const InputDecoration(labelText: 'اختر المجموعة'),
+            items: _groups.map((raw) {
+              final group = Map<String, dynamic>.from(raw as Map);
+              return DropdownMenuItem(value: group['id'] as String, child: Text(group['title'] as String? ?? 'مجموعة'));
+            }).toList(),
+            onChanged: (value) => refresh(() => conversationId = value),
+          ),
       ])),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('نشر')),
       ],
-    ));
-    if (result != true || title.text.trim().length < 3 || body.text.trim().length < 3) return;
+    )));
+    if (result != true || title.text.trim().length < 3 || body.text.trim().length < 3 || (audience == 'GROUP' && conversationId == null)) return;
     try {
-      await _api.createAdminAnnouncement(widget.session.token, title.text.trim(), body.text.trim());
+      await _api.createAdminAnnouncement(widget.session.token, title.text.trim(), body.text.trim(), audience: audience, conversationId: conversationId);
       await _load();
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
