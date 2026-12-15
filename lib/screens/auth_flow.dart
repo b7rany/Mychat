@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
+import 'conversations.dart';
 
 typedef SessionCallback = void Function(AuthSession session);
 
@@ -248,18 +249,10 @@ class MemberHomeScreen extends StatelessWidget {
   const MemberHomeScreen({super.key, required this.session, required this.onLogout});
   final AuthSession session;
   final VoidCallback onLogout;
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('استراحتي'), actions: [IconButton(onPressed: onLogout, icon: const Icon(Icons.logout))]),
-    body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Icon(Icons.forum_outlined, size: 60),
-      const SizedBox(height: 12),
-      Text('مرحباً ${session.displayName}', style: Theme.of(context).textTheme.titleLarge),
-      Text('معرفك: ${session.publicId ?? ''}'),
-      const SizedBox(height: 10),
-      const Text('ستظهر محادثاتك ومجموعاتك هنا في المرحلة التالية.'),
-    ])),
-  );
+  Widget build(BuildContext context) =>
+      ConversationsScreen(session: session, onLogout: onLogout);
 }
 
 class AdminDashboard extends StatefulWidget {
