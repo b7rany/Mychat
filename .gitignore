@@ -18,3 +18,7 @@ android/key.properties
 # IDE
 .idea/
 .vscode/
+
+# Runtime data and local backups
+backend/backups/
+backend/uploads/
