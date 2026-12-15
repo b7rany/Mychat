@@ -171,10 +171,36 @@ io.use((socket, next) => {
 });
 async function evictUserFromConversation(conversationId: string, userId: string) {
   const room = `conversation:${conversationId}`;
+  const now = new Date();
+  await prisma.pttRequest.updateMany({
+    where: { conversationId, userId, status: { in: ['PENDING', 'GRANTED'] } },
+    data: { status: 'REVOKED', decidedAt: now, expiresAt: now }
+  });
+  const activeBroadcasts = await prisma.liveBroadcast.findMany({
+    where: { conversationId, isActive: true },
+    select: { id: true }
+  });
+  for (const broadcast of activeBroadcasts) {
+    await prisma.broadcastSpeakerRequest.updateMany({
+      where: { broadcastId: broadcast.id, userId, status: { in: ['PENDING', 'GRANTED'] } },
+      data: { status: 'REVOKED', decidedAt: now }
+    });
+  }
+  const releasedScreen = await prisma.liveBroadcast.updateMany({
+    where: { conversationId, isActive: true, screenSharerId: userId },
+    data: { screenSharerId: null }
+  });
+  if (releasedScreen.count > 0) {
+    io.to(room).emit('broadcast:screen-sharer', { userId: null });
+    io.to(`rtc:SCREEN:${conversationId}`).emit('screen:force-stop', { userId });
+  }
+  io.to(`rtc:PTT:${conversationId}`).emit('rtc:force-stop', { userId });
+  io.to(`rtc:BROADCAST:${conversationId}`).emit('broadcast:force-stop', { userId });
   for (const client of io.sockets.sockets.values()) {
     if (client.data.userId !== userId) continue;
     for (const joinedRoom of [...client.rooms]) {
       if (joinedRoom === room || joinedRoom.endsWith(`:${conversationId}`) && joinedRoom.startsWith('rtc:')) {
+        if (joinedRoom.startsWith('rtc:')) client.to(joinedRoom).emit('rtc:peer-left', { userId });
         await client.leave(joinedRoom);
       }
     }
