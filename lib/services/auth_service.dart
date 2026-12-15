@@ -716,6 +716,13 @@ class AuthService {
     return (await _authorizedGet('/api/admin/users$suffix', token))['users'] as List<dynamic>;
   }
 
+  Future<List<dynamic>> adminGroupMembers(String token, String groupId) async =>
+      (await _authorizedGet('/api/admin/groups/$groupId/members', token))['members'] as List<dynamic>;
+
+  Future<void> adminSetGroupMemberRole(String token, String groupId, String userId, String role) async {
+    await _authorizedPatch('/api/admin/groups/$groupId/members/$userId/role', token, {'role': role});
+  }
+
   Future<List<dynamic>> adminGroups(String token) async =>
       (await _authorizedGet('/api/admin/groups', token))['groups'] as List<dynamic>;
 
