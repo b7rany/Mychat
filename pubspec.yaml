@@ -12,6 +12,7 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   intl: ^0.20.3
+  http: ^1.4.0
 
 dev_dependencies:
   flutter_test:
