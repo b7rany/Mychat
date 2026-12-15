@@ -740,6 +740,22 @@ class AuthService {
     await _authorizedPatch('/api/admin/reports/$reportId', token, {'status': status});
   }
 
+  Future<Map<String, dynamic>> appVersion(String token, int versionCode) async =>
+      _authorizedGet('/api/app/version?versionCode=$versionCode', token);
+
+  Future<void> setAdminAppVersion(String token, {
+    required String versionName,
+    required int versionCode,
+    required String downloadUrl,
+    required String changelog,
+    required bool forceUpdate,
+  }) async {
+    await _authorizedPatch('/api/admin/app-version', token, {
+      'versionName': versionName, 'versionCode': versionCode,
+      'downloadUrl': downloadUrl, 'changelog': changelog, 'forceUpdate': forceUpdate,
+    });
+  }
+
   Future<Map<String, dynamic>> adminRetention(String token) async =>
       _authorizedGet('/api/admin/retention', token);
 
