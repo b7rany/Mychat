@@ -407,7 +407,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       return;
     }
     final query = value.substring(at + 1);
-    if (query.contains(RegExp(r'\\s'))) {
+    if (query.contains(RegExp(r'\s'))) {
       if (_mentionQuery != null) setState(() => _mentionQuery = null);
       return;
     }
@@ -418,7 +418,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final value = _text.text;
     final at = value.lastIndexOf('@');
     if (at < 0) return;
-    final next = '${value.substring(0, at)}@‎$name ';
+    final next = '${value.substring(0, at)}@$name ';
     _text.value = TextEditingValue(
       text: next,
       selection: TextSelection.collapsed(offset: next.length),
