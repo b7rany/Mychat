@@ -1,0 +1,226 @@
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:socket_io_client/socket_io_client.dart' as IO;
+import 'auth_service.dart';
+
+/// Peer-to-peer mesh media transport. A TURN server should be supplied in
+/// production through [iceServers] to support restrictive mobile networks.
+class RealtimeMediaService {
+  IO.Socket? _socket;
+  MediaStream? _localStream;
+  final Map<String, RTCPeerConnection> _peers = {};
+  final Map<String, MediaStream> _remoteStreams = {};
+  String? _conversationId;
+  String? _mode;
+  String? _userId;
+  bool _joined = false;
+  bool _disposed = false;
+
+  final List<Map<String, dynamic>> iceServers;
+
+  RealtimeMediaService({this.iceServers = const [
+    {'urls': 'stun:stun.l.google.com:19302'},
+  ]});
+
+  MediaStream? get localStream => _localStream;
+  Map<String, MediaStream> get remoteStreams => Map.unmodifiable(_remoteStreams);
+  bool get isJoined => _joined;
+
+  Future<void> join({
+    required String token,
+    required String conversationId,
+    required String userId,
+    required String mode,
+    required bool speaking,
+    required void Function(String peerId, MediaStream stream) onRemoteStream,
+    required void Function(String peerId) onPeerLeft,
+    required void Function(String message) onError,
+  }) async {
+    await leave();
+    _disposed = false;
+    _conversationId = conversationId;
+    _mode = mode;
+    _userId = userId;
+
+    final wantsVideo = mode == 'CALL_VIDEO';
+    _localStream = await navigator.mediaDevices.getUserMedia({
+      'audio': true,
+      'video': wantsVideo,
+    });
+    for (final track in _localStream!.getAudioTracks()) {
+      track.enabled = speaking;
+    }
+
+    final socket = IO.io(
+      AuthService.baseUrl,
+      IO.OptionBuilder()
+          .setTransports(['websocket'])
+          .setAuth({'token': token})
+          .disableAutoConnect()
+          .build(),
+    );
+    _socket = socket;
+
+    socket.onConnect((_) {
+      socket.emitWithAck('rtc:join', {
+        'conversationId': conversationId,
+        'mode': mode,
+        'speaking': speaking,
+      }, ack: (dynamic response) async {
+        if (_disposed) return;
+        if (response is! Map || response['success'] != true) {
+          onError(response is Map ? (response['error']?.toString() ?? 'RTC_JOIN_FAILED') : 'RTC_JOIN_FAILED');
+          return;
+        }
+        _joined = true;
+        final peers = response['peers'] as List<dynamic>? ?? [];
+        for (final raw in peers) {
+          if (raw is! Map) continue;
+          final peerId = raw['userId']?.toString();
+          if (peerId != null && _shouldInitiate(peerId)) {
+            await _createOffer(peerId, onRemoteStream, onError);
+          }
+        }
+      });
+    });
+    socket.on('rtc:peer-joined', (dynamic raw) async {
+      if (raw is! Map || _disposed) return;
+      final peerId = raw['userId']?.toString();
+      if (peerId != null && _shouldInitiate(peerId)) {
+        await _createOffer(peerId, onRemoteStream, onError);
+      }
+    });
+    socket.on('rtc:peer-left', (dynamic raw) async {
+      if (raw is! Map) return;
+      final peerId = raw['userId']?.toString();
+      if (peerId == null) return;
+      await _closePeer(peerId);
+      onPeerLeft(peerId);
+    });
+    socket.on('rtc:signal', (dynamic raw) async {
+      if (raw is! Map || _disposed) return;
+      final from = raw['fromUserId']?.toString();
+      final type = raw['signalType']?.toString();
+      final data = raw['data'];
+      if (from == null || data is! Map) return;
+      try {
+        final peer = await _peer(from, onRemoteStream);
+        if (type == 'OFFER') {
+          await peer.setRemoteDescription(RTCSessionDescription(
+            data['sdp']?.toString(), data['type']?.toString()));
+          final answer = await peer.createAnswer();
+          await peer.setLocalDescription(answer);
+          _sendSignal(from, 'ANSWER', answer.toMap());
+        } else if (type == 'ANSWER') {
+          await peer.setRemoteDescription(RTCSessionDescription(
+            data['sdp']?.toString(), data['type']?.toString()));
+        } else if (type == 'ICE') {
+          await peer.addCandidate(RTCIceCandidate(
+            data['candidate']?.toString(),
+            data['sdpMid']?.toString(),
+            (data['sdpMLineIndex'] as num?)?.toInt()));
+        }
+      } catch (error) {
+        onError('RTC_SIGNAL_ERROR: $error');
+      }
+    });
+    socket.onConnectError((error) => onError('RTC_CONNECTION_ERROR: $error'));
+    socket.connect();
+  }
+
+  bool _shouldInitiate(String peerId) => (_userId ?? '').compareTo(peerId) < 0;
+
+  Future<RTCPeerConnection> _peer(
+    String peerId,
+    void Function(String peerId, MediaStream stream) onRemoteStream,
+  ) async {
+    final existing = _peers[peerId];
+    if (existing != null) return existing;
+    final peer = await createPeerConnection({
+      'sdpSemantics': 'unified-plan',
+      'iceServers': iceServers,
+    });
+    _peers[peerId] = peer;
+    final local = _localStream;
+    if (local != null) {
+      for (final track in local.getTracks()) {
+        await peer.addTrack(track, local);
+      }
+    }
+    peer.onIceCandidate = (candidate) {
+      if (candidate.candidate != null) {
+        _sendSignal(peerId, 'ICE', candidate.toMap());
+      }
+    };
+    peer.onTrack = (event) {
+      if (event.streams.isEmpty) return;
+      _remoteStreams[peerId] = event.streams.first;
+      onRemoteStream(peerId, event.streams.first);
+    };
+    return peer;
+  }
+
+  Future<void> _createOffer(
+    String peerId,
+    void Function(String peerId, MediaStream stream) onRemoteStream,
+    void Function(String message) onError,
+  ) async {
+    try {
+      final peer = await _peer(peerId, onRemoteStream);
+      final offer = await peer.createOffer();
+      await peer.setLocalDescription(offer);
+      _sendSignal(peerId, 'OFFER', offer.toMap());
+    } catch (error) {
+      onError('RTC_OFFER_ERROR: $error');
+    }
+  }
+
+  void _sendSignal(String peerId, String type, Map<String, dynamic> data) {
+    final socket = _socket;
+    if (socket == null || !socket.connected) return;
+    socket.emit('rtc:signal', {
+      'toUserId': peerId,
+      'signalType': type,
+      'data': data,
+    });
+  }
+
+  Future<void> setMicrophoneEnabled(bool enabled) async {
+    for (final track in _localStream?.getAudioTracks() ?? <MediaStreamTrack>[]) {
+      track.enabled = enabled;
+    }
+  }
+
+  Future<void> leave() async {
+    final socket = _socket;
+    if (socket != null && socket.connected) socket.emit('rtc:leave');
+    _joined = false;
+    for (final id in _peers.keys.toList()) {
+      await _closePeer(id);
+    }
+    final stream = _localStream;
+    _localStream = null;
+    if (stream != null) {
+      for (final track in stream.getTracks()) {
+        await track.stop();
+      }
+      await stream.dispose();
+    }
+    socket?.disconnect();
+    socket?.dispose();
+    _socket = null;
+    _conversationId = null;
+    _mode = null;
+  }
+
+  Future<void> _closePeer(String peerId) async {
+    final peer = _peers.remove(peerId);
+    if (peer != null) await peer.close();
+    final stream = _remoteStreams.remove(peerId);
+    if (stream != null) await stream.dispose();
+  }
+
+  Future<void> dispose() async {
+    _disposed = true;
+    await leave();
+  }
+}
