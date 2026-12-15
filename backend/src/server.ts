@@ -1898,6 +1898,22 @@ app.post('/api/reports', authenticate, asyncRoute(async (req, res) => {
   return res.status(201).json({ report });
 }));
 
+app.get('/api/users/blocked', authenticate, asyncRoute(async (req, res) => {
+  const blocks = await prisma.userBlock.findMany({
+    where: { blockerId: req.auth!.userId },
+    orderBy: { createdAt: 'desc' },
+    include: { blocked: { select: { id: true, publicId: true, displayName: true, profileEmoji: true, bio: true } } }
+  });
+  return res.json({ users: blocks.map(block => ({
+    userId: block.blocked.id,
+    publicId: block.blocked.publicId,
+    displayName: block.blocked.displayName,
+    profileEmoji: block.blocked.profileEmoji,
+    bio: block.blocked.bio,
+    blockedAt: block.createdAt
+  })) });
+}));
+
 app.get('/api/users/:userId/block-status', authenticate, asyncRoute(async (req, res) => {
   const targetId = String(req.params.userId);
   if (targetId === req.auth!.userId) return res.json({ blocked: false, blockedByOther: false });
