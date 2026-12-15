@@ -683,6 +683,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       context: context, isScrollControlled: true, showDragHandle: true,
       builder: (sheet) => StatefulBuilder(builder: (sheet, refresh) {
         Future<void> load() => refreshState(refresh);
+        void handleMediaError(String message) {
+          if (message == 'PTT_FORCE_STOP') {
+            transmitting = false;
+            if (mounted) refresh(() {});
+            message = 'سحب مدير المجموعة صلاحية الميكروفون.';
+          }
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+        }
         pttRefreshTimer ??= Timer.periodic(const Duration(seconds: 3), (_) => unawaited(load()));
         Future<void> startListening() async {
           if (mediaInitialized || state?['enabled'] != true) return;
@@ -696,9 +704,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               speaking: false,
               onRemoteStream: (_, __) {},
               onPeerLeft: (_) {},
-              onError: (message) {
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-              },
+              onError: handleMediaError,
             );
           } catch (error) {
             mediaInitialized = false;
@@ -716,9 +722,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               speaking: true,
               onRemoteStream: (_, __) {},
               onPeerLeft: (_) {},
-              onError: (message) {
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-              },
+              onError: handleMediaError,
             );
             if (!pointerHeld) {
               await media.leave();
@@ -746,9 +750,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               speaking: false,
               onRemoteStream: (_, __) {},
               onPeerLeft: (_) {},
-              onError: (message) {
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-              },
+              onError: handleMediaError,
             );
             mediaInitialized = true;
           } catch (_) {}
