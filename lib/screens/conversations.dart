@@ -2033,10 +2033,18 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
           setState(() { _onlineIds..clear()..addAll(ids); });
         } else if (event['userId'] is String) {
           setState(() {
+            final id = event['userId'] as String;
             if (event['online'] == true) {
-              _onlineIds.add(event['userId'] as String);
+              _onlineIds.add(id);
             } else {
-              _onlineIds.remove(event['userId'] as String);
+              _onlineIds.remove(id);
+              if (event['lastSeenAt'] is String) {
+                _members = _members.map((raw) {
+                  final member = Map<String, dynamic>.from(raw as Map);
+                  if (member['userId'] == id) member['lastSeenAt'] = event['lastSeenAt'];
+                  return member;
+                }).toList();
+              }
             }
           });
         }
