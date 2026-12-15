@@ -71,7 +71,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       final id = await _api.createGroup(widget.session.token, result[0], result[1]);
       if (!mounted) return;
       await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(
-        session: widget.session, conversationId: id, title: result[0])));
+        session: widget.session, conversationId: id, title: result[0], isGroup: true)));
       _load();
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
@@ -125,7 +125,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                       maxLines: 1, overflow: TextOverflow.ellipsis),
                     trailing: Text('${item['memberCount'] ?? 2}'),
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(
-                      session: widget.session, conversationId: item['id'] as String, title: title.isEmpty ? 'محادثة' : title))).then((_) => _load()),
+                      session: widget.session, conversationId: item['id'] as String, title: title.isEmpty ? 'محادثة' : title, isGroup: group))).then((_) => _load()),
                   );
                 },
               ),
@@ -134,10 +134,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
 }
 
 class ChatRoomScreen extends StatefulWidget {
-  const ChatRoomScreen({super.key, required this.session, required this.conversationId, required this.title});
+  const ChatRoomScreen({super.key, required this.session, required this.conversationId, required this.title, this.isGroup = false});
   final AuthSession session;
   final String conversationId;
   final String title;
+  final bool isGroup;
   @override
   State<ChatRoomScreen> createState() => _ChatRoomScreenState();
 }
@@ -170,6 +171,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     try {
       final items = await _api.messages(widget.session.token, widget.conversationId);
       if (mounted) setState(() { _messages = items; _error = null; });
+      unawaited(_api.markMessagesRead(widget.session.token, widget.conversationId,
+        items.map((m) => (m as Map<String, dynamic>)['id'] as String).toList()));
       if (mounted && _scroll.hasClients && !silent) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
@@ -177,6 +180,27 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       }
     } on ApiException catch (e) {
       if (mounted && !silent) setState(() => _error = e.message);
+    }
+  }
+
+  Future<void> _addMember() async {
+    final controller = TextEditingController();
+    final id = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('إضافة عضو للمجموعة'),
+      content: TextField(controller: controller, maxLength: 3, keyboardType: TextInputType.number,
+        decoration: const InputDecoration(labelText: 'المعرف الرقمي للعضو')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: const Text('إضافة')),
+      ],
+    ));
+    controller.dispose();
+    if (id == null || !mounted) return;
+    try {
+      await _api.addGroupMember(widget.session.token, widget.conversationId, id);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تمت إضافة العضو.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 
@@ -198,7 +222,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.title)),
+    appBar: AppBar(title: Text(widget.title), actions: [
+      if (widget.isGroup) IconButton(tooltip: 'إضافة عضو', onPressed: _addMember, icon: const Icon(Icons.person_add_alt_1)),
+    ]),
     body: Column(children: [
       if (_error != null) MaterialBanner(content: Text(_error!), actions: [
         TextButton(onPressed: _load, child: const Text('إعادة المحاولة'))
@@ -227,6 +253,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     if (!mine) Text(sender['displayName'] as String? ?? 'عضو',
                       style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary)),
                     Text(message['content'] as String? ?? ''),
+                    if (mine && (message['reads'] as List<dynamic>? ?? []).isNotEmpty)
+                      Text(
+                        'قرأها: ${(message['reads'] as List<dynamic>).map((r) => (r as Map<String, dynamic>)['user']['displayName']).join('، ')}',
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
                     const SizedBox(height: 3),
                     Text(_time(message['createdAt'] as String?),
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
