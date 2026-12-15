@@ -329,3 +329,5 @@
 - Blocked accounts UI: added a profile/security settings entry and a dedicated list with profile emoji, public ID, pull-to-refresh, confirmation, and unblock action.
 
 - Realtime privacy hardening: Socket.IO now rejects joining a private conversation when either participant has blocked the other; typing-start also checks block status and drops the socket from the room when access is no longer valid.
+
+- Private history access: the messages-history endpoint now denies loading private conversation history whenever either participant has blocked the other.
