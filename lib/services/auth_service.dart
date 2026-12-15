@@ -704,6 +704,22 @@ class AuthService {
     await _authorizedPatch('/api/admin/support/tickets/$ticketId', token, {'status': status});
   }
 
+  Future<List<dynamic>> adminUsers(String token, {String? query}) async {
+    final suffix = query == null || query.isEmpty ? '' : '?q=${Uri.encodeQueryComponent(query)}';
+    return (await _authorizedGet('/api/admin/users$suffix', token))['users'] as List<dynamic>;
+  }
+
+  Future<List<dynamic>> adminGroups(String token) async =>
+      (await _authorizedGet('/api/admin/groups', token))['groups'] as List<dynamic>;
+
+  Future<void> adminUpdateGroup(String token, String id, Map<String, dynamic> changes) async {
+    await _authorizedPatch('/api/admin/groups/$id', token, changes);
+  }
+
+  Future<void> adminDeleteGroup(String token, String id) async {
+    await _authorizedDelete('/api/admin/groups/$id', token);
+  }
+
   Future<void> adminModerateUser(String token, String userId, String action, {String note = ''}) async {
     await _authorizedPatch('/api/admin/users/$userId/action', token, {'action': action, 'note': note});
   }
