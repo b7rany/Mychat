@@ -477,6 +477,9 @@ class AuthService {
       {'decision': approve ? 'APPROVE' : 'REJECT'});
   }
 
+  Future<Map<String, dynamic>> conversationUserProfile(String token, String conversationId, String userId) async =>
+      (await _authorizedGet('/api/conversations/$conversationId/users/$userId/profile', token))['user'] as Map<String, dynamic>;
+
   Future<List<dynamic>> groupMembers(String token, String conversationId) async =>
       (await _authorizedGet('/api/conversations/$conversationId/members', token))['members'] as List<dynamic>;
 
