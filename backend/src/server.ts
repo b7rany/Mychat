@@ -1040,10 +1040,13 @@ app.post('/api/conversations/:id/messages', authenticate, asyncRoute(async (req,
   await prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
   io.to(`conversation:${conversationId}`).emit('message:new', message);
   if (mentionedUserIds.length) {
-    io.to(`conversation:${conversationId}`).emit('mention:new', {
+    const mentionPayload = {
       conversationId, messageId: message.id, senderId: req.auth!.userId,
       senderName: message.sender.displayName, mentionedUserIds, content: message.content
-    });
+    };
+    for (const mentionedUserId of mentionedUserIds) {
+      io.to(`user:${mentionedUserId}`).emit('mention:new', mentionPayload);
+    }
   }
   return res.status(201).json({ message });
 }));
