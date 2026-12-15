@@ -5,7 +5,8 @@ on:
   push:
     branches: [main]
     paths:
-      - "lib/**"\n      - "test/**"
+      - "lib/**"
+      - "test/**"
       - "pubspec.yaml"
       - ".github/workflows/build-apk.yml"
 
@@ -33,6 +34,9 @@ jobs:
 
       - name: Analyze Dart code
         run: flutter analyze
+
+      - name: Run widget tests
+        run: flutter test
 
       - name: Build debug APK
         run: flutter build apk --debug
