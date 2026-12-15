@@ -264,26 +264,86 @@ class AdminDashboard extends StatefulWidget {
 }
 
 class _AdminDashboardState extends State<AdminDashboard> {
+  final AuthService _api = AuthService();
   Map<String, dynamic>? _data;
   String? _error;
+  bool _audioEnabled = true;
+  bool _savingAudio = false;
+
   @override
   void initState() { super.initState(); _load(); }
+
   Future<void> _load() async {
     try {
-      final result = await AuthService().adminOverview(widget.session.token);
-      if (mounted) setState(() => _data = result);
-    } on ApiException catch (e) { if (mounted) setState(() => _error = e.message); }
+      final results = await Future.wait([
+        _api.adminOverview(widget.session.token),
+        _api.adminFeatures(widget.session.token),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _data = results[0];
+        _audioEnabled = results[1]['audioMessagesEnabled'] == true;
+        _error = null;
+      });
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
   }
+
+  Future<void> _setAudioEnabled(bool value) async {
+    if (_savingAudio) return;
+    setState(() => _savingAudio = true);
+    try {
+      await _api.setAdminAudioEnabled(widget.session.token, value);
+      if (mounted) {
+        setState(() => _audioEnabled = value);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(value ? 'تم تفعيل الرسائل الصوتية في التطبيق.' : 'تم تعطيل الرسائل الصوتية في التطبيق.'),
+        ));
+      }
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _savingAudio = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('لوحة إدارة استراحتي'), actions: [IconButton(onPressed: widget.onLogout, icon: const Icon(Icons.logout))]),
+    appBar: AppBar(
+      title: const Text('لوحة إدارة استراحتي'),
+      actions: [
+        IconButton(onPressed: _load, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
+        IconButton(onPressed: widget.onLogout, icon: const Icon(Icons.logout)),
+      ],
+    ),
     body: ListView(padding: const EdgeInsets.all(20), children: [
-      Card(child: ListTile(leading: const CircleAvatar(child: Icon(Icons.admin_panel_settings)), title: const Text('مدير التطبيق'), subtitle: Text(widget.session.username))),
+      Card(child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.admin_panel_settings)),
+        title: const Text('مدير التطبيق'),
+        subtitle: Text(widget.session.username),
+      )),
       if (_data != null) ...[
         _StatCard(label: 'إجمالي الحسابات', value: '${_data!['users'] ?? 0}', icon: Icons.people_outline),
         _StatCard(label: 'الحسابات النشطة', value: '${_data!['activeUsers'] ?? 0}', icon: Icons.verified_user_outlined),
       ] else if (_error != null) Text(_error!) else const Center(child: CircularProgressIndicator()),
-      const Padding(padding: EdgeInsets.only(top: 16), child: Text('ستضاف إدارة المستخدمين والمجموعات والبلاغات وإعدادات النظام في المراحل التالية.')),
+      const Padding(
+        padding: EdgeInsets.only(top: 20, bottom: 8),
+        child: Text('إعدادات ميزات التطبيق', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      ),
+      Card(child: SwitchListTile(
+        secondary: const CircleAvatar(child: Icon(Icons.mic)),
+        title: const Text('الرسائل الصوتية'),
+        subtitle: Text(_audioEnabled
+          ? 'مفعلة للمحادثات الخاصة والمجموعات التي تسمح بها.'
+          : 'معطلة على مستوى التطبيق بالكامل.'),
+        value: _audioEnabled,
+        onChanged: _savingAudio ? null : _setAudioEnabled,
+      )),
+      const Padding(
+        padding: EdgeInsets.only(top: 12),
+        child: Text('إيقاف الميزة هنا يمنع جميع الأعضاء والمجموعات من إرسال الرسائل الصوتية، حتى لو كانت مفعلة في إعدادات المجموعة.'),
+      ),
     ]),
   );
 }
