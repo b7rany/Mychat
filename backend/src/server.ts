@@ -1326,8 +1326,13 @@ app.patch('/api/conversations/:id/broadcast/settings', authenticate, asyncRoute(
     await prisma.liveBroadcast.update({ where: { id: active.id }, data: { allowRequests: parsed.data.allowRequests } });
   }
   if (active && parsed.data.enabled === false) {
+    const endedAt = new Date();
     await prisma.liveBroadcast.update({
-      where: { id: active.id }, data: { isActive: false, endedAt: new Date(), screenSharerId: null }
+      where: { id: active.id }, data: { isActive: false, endedAt, screenSharerId: null }
+    });
+    await prisma.broadcastSpeakerRequest.updateMany({
+      where: { broadcastId: active.id, status: { in: ['PENDING', 'GRANTED'] } },
+      data: { status: 'REVOKED', decidedAt: endedAt }
     });
     io.to(`conversation:${conversationId}`).emit('broadcast:ended', { broadcastId: active.id });
     io.to(`rtc:BROADCAST:${conversationId}`).emit('broadcast:ended', { broadcastId: active.id });
