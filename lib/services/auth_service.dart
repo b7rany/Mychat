@@ -309,6 +309,18 @@ class AuthService {
   }
 
 
+
+  Future<Map<String, dynamic>> groupSettings(String token, String groupId) async =>
+      _authorizedGet('/api/conversations/$groupId/group-settings', token);
+
+  Future<Map<String, dynamic>> updateGroupSettings(String token, String groupId, {
+    bool? memberEventsEnabled, bool? welcomeEnabled, String? welcomeText,
+  }) async => _authorizedPatch('/api/conversations/$groupId/group-settings', token, {
+    if (memberEventsEnabled != null) 'memberEventsEnabled': memberEventsEnabled,
+    if (welcomeEnabled != null) 'welcomeEnabled': welcomeEnabled,
+    if (welcomeText != null) 'welcomeText': welcomeText,
+  });
+
   Future<Map<String, dynamic>> pttState(String token, String groupId) async =>
       _authorizedGet('/api/conversations/$groupId/ptt', token);
 
