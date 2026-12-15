@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import '../services/auth_service.dart';
+import '../services/realtime_service.dart';
 
 class ConversationsScreen extends StatefulWidget {
   const ConversationsScreen({super.key, required this.session, required this.onLogout});
@@ -256,12 +257,16 @@ class ChatRoomScreen extends StatefulWidget {
 
 class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final _api = AuthService();
+  final _realtime = ConversationRealtimeService();
   final _text = TextEditingController();
   final _scroll = ScrollController();
   List<dynamic> _messages = [];
   List<dynamic> _pins = [];
   List<dynamic> _polls = [];
   Timer? _timer;
+  Timer? _typingTimer;
+  String? _typingName;
+  bool _typingSent = false;
   bool _sending = false;
   bool _recording = false;
   bool _groupAudioEnabled = true;
@@ -277,6 +282,25 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void initState() {
     super.initState();
     _load();
+    _realtime.connect(
+      token: widget.session.token,
+      conversationId: widget.conversationId,
+      onMessage: (message) {
+        if (!mounted || message['conversationId'] != widget.conversationId) return;
+        final id = message['id'];
+        if (_messages.any((item) => (item as Map<String, dynamic>)['id'] == id)) return;
+        setState(() => _messages = [..._messages, message]);
+        if (id is String) unawaited(_api.markMessagesRead(widget.session.token, widget.conversationId, [id]));
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+        });
+      },
+      onTyping: (event) {
+        if (!mounted || event['userId'] == widget.session.userId) return;
+        setState(() => _typingName = event['typing'] == true
+          ? (event['displayName'] as String? ?? 'عضو') : null);
+      },
+    );
     if (widget.isGroup) { _loadPins(); _loadPolls(); _loadAudioSettings(); }
     _timer = Timer.periodic(const Duration(seconds: 4), (_) => _load(silent: true));
   }
@@ -284,6 +308,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _typingTimer?.cancel();
+    _realtime.dispose();
     _text.dispose();
     _scroll.dispose();
     _recorder.dispose();
@@ -1045,6 +1071,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (value.isEmpty || _sending) return;
     setState(() => _sending = true);
     _text.clear();
+    _typingTimer?.cancel();
+    _typingSent = false;
+    _realtime.setTyping(false);
     try {
       await _api.sendMessage(widget.session.token, widget.conversationId, value);
       await _load();
@@ -1143,6 +1172,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ));
             },
           )),
+      if (_typingName != null)
+        Padding(padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+          child: Align(alignment: Alignment.centerLeft,
+            child: Text('$_typingName يكتب الآن...', style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: Theme.of(context).colorScheme.primary, fontStyle: FontStyle.italic)))),
       SafeArea(top: false, child: Padding(
         padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
         child: Row(children: [
@@ -1157,6 +1191,19 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           IconButton(onPressed: _sending || _recording || _previewPath != null ? null : _attach, tooltip: 'إرفاق صورة أو فيديو أو ملف', icon: const Icon(Icons.attach_file)),
           Expanded(child: TextField(enabled: !_recording && _previewPath == null, controller: _text, minLines: 1, maxLines: 4,
             textInputAction: TextInputAction.send, onSubmitted: (_) => _send(),
+            onChanged: (value) {
+              if (value.trim().isEmpty) {
+                _typingTimer?.cancel();
+                if (_typingSent) { _typingSent = false; _realtime.setTyping(false); }
+              } else {
+                if (!_typingSent) { _typingSent = true; _realtime.setTyping(true); }
+                _typingTimer?.cancel();
+                _typingTimer = Timer(const Duration(seconds: 2), () {
+                  _typingSent = false;
+                  _realtime.setTyping(false);
+                });
+              }
+            },
             decoration: const InputDecoration(hintText: 'اكتب رسالة...', border: OutlineInputBorder()))),
           const SizedBox(width: 8),
           IconButton.filled(onPressed: _sending || _recording || _previewPath != null ? null : _send,
