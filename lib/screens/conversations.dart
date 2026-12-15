@@ -19,8 +19,6 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
   List<dynamic> _items = [];
   bool _loading = true;
   String? _error;
-  List<dynamic> _pins = [];
-
   @override
   void initState() { super.initState(); _load(); }
 
