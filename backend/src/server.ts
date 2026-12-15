@@ -541,6 +541,196 @@ async function groupMembership(conversationId: string, userId: string) {
   return { conversation, membership };
 }
 
+
+function pttError(res: Response, error: string) {
+  const status = error === 'NOT_A_MEMBER' ? 403 : error === 'GROUP_NOT_FOUND' ? 404 :
+    error === 'PTT_DISABLED' ? 403 : error === 'PTT_BUSY' ? 409 : 400;
+  return res.status(status).json({ error });
+}
+
+async function getPttState(conversationId: string) {
+  const now = new Date();
+  await prisma.pttRequest.updateMany({
+    where: { conversationId, status: 'GRANTED', expiresAt: { lte: now } },
+    data: { status: 'EXPIRED', decidedAt: now }
+  });
+  const [group, global, speakers, queue] = await Promise.all([
+    prisma.conversation.findUnique({ where: { id: conversationId },
+      select: { pttEnabled: true, pttMode: true, pttDurationSeconds: true } }),
+    prisma.globalFeatureSetting.findUnique({ where: { id: 'global' }, select: { pttEnabled: true } }),
+    prisma.pttRequest.findMany({ where: { conversationId, status: 'GRANTED', expiresAt: { gt: now } },
+      orderBy: { decidedAt: 'asc' }, include: { } }),
+    prisma.pttRequest.findMany({ where: { conversationId, status: 'PENDING' },
+      orderBy: { requestedAt: 'asc' }, take: 100 })
+  ]);
+  const speakerIds = speakers.map(s => s.userId);
+  const queueIds = queue.map(q => q.userId);
+  const users = await prisma.user.findMany({
+    where: { id: { in: [...new Set([...speakerIds, ...queueIds])] } },
+    select: { id: true, displayName: true, publicId: true }
+  });
+  const byId = new Map(users.map(u => [u.id, u]));
+  return {
+    enabled: (group?.pttEnabled ?? true) && (global?.pttEnabled ?? true),
+    globallyEnabled: global?.pttEnabled ?? true,
+    groupEnabled: group?.pttEnabled ?? true,
+    mode: group?.pttMode ?? 'SINGLE_SPEAKER',
+    durationSeconds: group?.pttDurationSeconds ?? 30,
+    speakers: speakers.map(s => ({ id: s.id, userId: s.userId, user: byId.get(s.userId), expiresAt: s.expiresAt })),
+    queue: queue.map(q => ({ id: q.id, userId: q.userId, user: byId.get(q.userId), requestedAt: q.requestedAt }))
+  };
+}
+
+app.get('/api/conversations/:id/ptt', authenticate, asyncRoute(async (req, res) => {
+  const access = await groupMembership(String(req.params.id), req.auth!.userId);
+  if ('error' in access) return pttError(res, access.error);
+  return res.json(await getPttState(String(req.params.id)));
+}));
+
+app.patch('/api/conversations/:id/ptt/settings', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return pttError(res, access.error);
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const parsed = z.object({
+    enabled: z.boolean().optional(),
+    mode: z.enum(['ALL_AT_ONCE', 'SINGLE_SPEAKER']).optional(),
+    durationSeconds: z.number().int().min(15).max(120).optional()
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const data: Record<string, unknown> = {};
+  if (parsed.data.enabled !== undefined) data.pttEnabled = parsed.data.enabled;
+  if (parsed.data.mode !== undefined) data.pttMode = parsed.data.mode;
+  if (parsed.data.durationSeconds !== undefined) data.pttDurationSeconds = parsed.data.durationSeconds;
+  const group = await prisma.conversation.update({ where: { id: conversationId }, data,
+    select: { pttEnabled: true, pttMode: true, pttDurationSeconds: true } });
+  return res.json({ enabled: group.pttEnabled, mode: group.pttMode, durationSeconds: group.pttDurationSeconds });
+}));
+
+app.patch('/api/admin/ptt', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const parsed = z.object({ enabled: z.boolean() }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const setting = await prisma.globalFeatureSetting.upsert({
+    where: { id: 'global' }, create: { id: 'global', pttEnabled: parsed.data.enabled },
+    update: { pttEnabled: parsed.data.enabled }
+  });
+  return res.json({ enabled: setting.pttEnabled });
+}));
+
+app.post('/api/conversations/:id/ptt/request', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return pttError(res, access.error);
+  const state = await getPttState(conversationId);
+  if (!state.enabled) return pttError(res, 'PTT_DISABLED');
+  const current = await prisma.pttRequest.findFirst({
+    where: { conversationId, userId: req.auth!.userId, status: { in: ['PENDING', 'GRANTED'] } }
+  });
+  if (current && current.status === 'PENDING') return res.json({ requestId: current.id, status: current.status });
+  if (current && current.status === 'GRANTED' && current.expiresAt && current.expiresAt > new Date()) {
+    return res.json({ requestId: current.id, status: current.status, expiresAt: current.expiresAt });
+  }
+  if (state.mode === 'SINGLE_SPEAKER' && state.speakers.length > 0) {
+    const direct = await prisma.conversationMember.findUnique({
+      where: { conversationId_userId: { conversationId, userId: req.auth!.userId } },
+      select: { canPttDirectly: true }
+    });
+    if (!direct?.canPttDirectly) {
+      const pending = await prisma.pttRequest.findFirst({ where: { conversationId, status: 'PENDING' } });
+      if (pending) return pttError(res, 'PTT_BUSY');
+    }
+  }
+  const granted = access.membership.role === 'OWNER' ||
+    (await prisma.conversationMember.findUnique({
+      where: { conversationId_userId: { conversationId, userId: req.auth!.userId } },
+      select: { canPttDirectly: true }
+    }))?.canPttDirectly === true;
+  const request = await prisma.pttRequest.create({
+    data: {
+      conversationId, userId: req.auth!.userId,
+      status: granted ? 'GRANTED' : 'PENDING',
+      decidedAt: granted ? new Date() : null,
+      expiresAt: granted ? new Date(Date.now() + state.durationSeconds * 1000) : null,
+      decidedById: granted ? req.auth!.userId : null
+    }
+  });
+  return res.status(201).json({ requestId: request.id, status: request.status, expiresAt: request.expiresAt });
+}));
+
+app.delete('/api/conversations/:id/ptt/request', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return pttError(res, access.error);
+  await prisma.pttRequest.updateMany({
+    where: { conversationId, userId: req.auth!.userId, status: { in: ['PENDING', 'GRANTED'] } },
+    data: { status: 'CANCELLED', decidedAt: new Date() }
+  });
+  return res.json({ success: true });
+}));
+
+app.patch('/api/conversations/:id/ptt/requests/:requestId', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return pttError(res, access.error);
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const parsed = z.object({ decision: z.enum(['GRANT', 'REJECT']) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const state = await getPttState(conversationId);
+  const request = await prisma.pttRequest.findFirst({
+    where: { id: String(req.params.requestId), conversationId, status: 'PENDING' }
+  });
+  if (!request) return res.status(404).json({ error: 'PTT_REQUEST_NOT_FOUND' });
+  if (parsed.data.decision === 'GRANT' && state.mode === 'SINGLE_SPEAKER' && state.speakers.length > 0) {
+    return pttError(res, 'PTT_BUSY');
+  }
+  const updated = await prisma.pttRequest.update({
+    where: { id: request.id },
+    data: {
+      status: parsed.data.decision === 'GRANT' ? 'GRANTED' : 'REJECTED',
+      decidedAt: new Date(), decidedById: req.auth!.userId,
+      expiresAt: parsed.data.decision === 'GRANT' ? new Date(Date.now() + state.durationSeconds * 1000) : null
+    }
+  });
+  return res.json({ requestId: updated.id, status: updated.status, expiresAt: updated.expiresAt });
+}));
+
+app.post('/api/conversations/:id/ptt/stop-speaker', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return pttError(res, access.error);
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const parsed = z.object({ userId: z.string().min(1) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  await prisma.pttRequest.updateMany({
+    where: { conversationId, userId: parsed.data.userId, status: 'GRANTED' },
+    data: { status: 'REVOKED', decidedAt: new Date(), expiresAt: new Date() }
+  });
+  return res.json({ success: true });
+}));
+
+app.patch('/api/conversations/:id/ptt/direct-access', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return pttError(res, access.error);
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const parsed = z.object({ userId: z.string().min(1), allowed: z.boolean() }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const member = await prisma.conversationMember.updateMany({
+    where: { conversationId, userId: parsed.data.userId, leftAt: null, role: { not: 'OWNER' } },
+    data: { canPttDirectly: parsed.data.allowed }
+  });
+  if (!member.count) return res.status(404).json({ error: 'MEMBER_NOT_FOUND' });
+  if (!parsed.data.allowed) {
+    await prisma.pttRequest.updateMany({
+      where: { conversationId, userId: parsed.data.userId, status: 'GRANTED' },
+      data: { status: 'REVOKED', decidedAt: new Date(), expiresAt: new Date() }
+    });
+  }
+  return res.json({ success: true, allowed: parsed.data.allowed });
+}));
+
+
 app.get('/api/conversations/:id/audio-settings', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
