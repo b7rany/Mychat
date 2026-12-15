@@ -1186,6 +1186,12 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
         case 'pin_off':
           await _api.setPinPermission(widget.session.token, widget.conversationId, id, false);
           break;
+        case 'ptt_on':
+          await _api.setPttDirectAccess(widget.session.token, widget.conversationId, id, true);
+          break;
+        case 'ptt_off':
+          await _api.setPttDirectAccess(widget.session.token, widget.conversationId, id, false);
+          break;
         case 'remove':
           await _api.removeGroupMember(widget.session.token, widget.conversationId, id);
           break;
@@ -1217,12 +1223,16 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
             options.add(PopupMenuItem(value: member['canPin'] == true ? 'pin_off' : 'pin_on',
               child: Text(member['canPin'] == true ? 'سحب صلاحية تثبيت الرسائل' : 'منح صلاحية تثبيت الرسائل')));
           }
+          if (isOwner && role != 'OWNER') options.add(PopupMenuItem(
+            value: member['canPttDirectly'] == true ? 'ptt_off' : 'ptt_on',
+            child: Text(member['canPttDirectly'] == true ? 'سحب التحدث المباشر' : 'السماح بالتحدث المباشر')));
           if (canManage) options.add(const PopupMenuItem(value: 'remove', child: Text('إزالة من المجموعة')));
           return ListTile(
             leading: CircleAvatar(child: Text(((member['displayName'] as String?)?.isNotEmpty == true ? (member['displayName'] as String).substring(0, 1) : '?'))),
             title: Text(member['displayName'] as String? ?? 'عضو'),
             subtitle: Text(role == 'OWNER' ? 'مدير المجموعة' : role == 'MODERATOR'
-              ? (member['canPin'] == true ? 'مشرف • يستطيع تثبيت الرسائل' : 'مشرف') : 'عضو'),
+              ? (member['canPin'] == true ? 'مشرف • يستطيع تثبيت الرسائل' : 'مشرف')
+              : (member['canPttDirectly'] == true ? 'عضو • تحدث مباشر' : 'عضو')),
             trailing: options.isEmpty ? null : PopupMenuButton<String>(
               onSelected: (value) => _action(value, member),
               itemBuilder: (_) => options,
