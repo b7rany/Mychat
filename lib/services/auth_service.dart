@@ -98,6 +98,9 @@ class AuthService {
         return 'كلمة المرور الحالية غير صحيحة.';
       case 'ADMIN_ONLY':
         return 'هذه الصفحة مخصصة لمدير التطبيق.';
+      case 'AUDIO_MESSAGES_DISABLED_GLOBALLY':
+      case 'AUDIO_MESSAGES_DISABLED':
+        return 'الرسائل الصوتية معطلة من مدير التطبيق أو مدير المجموعة.';
       case 'USER_NOT_FOUND':
         return 'لم يتم العثور على العضو بهذا المعرف.';
       case 'CANNOT_MESSAGE_SELF':
