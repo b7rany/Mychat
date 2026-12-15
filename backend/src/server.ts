@@ -173,6 +173,7 @@ io.on('connection', (socket) => {
               acknowledge?.({ success: false, error: 'SCREEN_ALREADY_SHARED' }); return;
             }
             await prisma.liveBroadcast.update({ where: { id: broadcast.id }, data: { screenSharerId: userId } });
+            io.to(`conversation:${conversationId}`).emit('broadcast:screen-sharer', { userId });
           }
         }
       } else {
@@ -227,17 +228,35 @@ io.on('connection', (socket) => {
   });
   socket.on('rtc:leave', async () => {
     const room = socket.data.rtcRoom as string | undefined;
+    const mode = socket.data.rtcMode as string | undefined;
+    const conversationId = socket.data.rtcConversationId as string | undefined;
     if (!room || !socket.rooms.has(room)) return;
     await socket.leave(room);
     socket.to(room).emit('rtc:peer-left', { userId });
+    if (mode === 'SCREEN' && conversationId) {
+      await prisma.liveBroadcast.updateMany({
+        where: { conversationId, isActive: true, screenSharerId: userId },
+        data: { screenSharerId: null }
+      });
+      io.to(`conversation:${conversationId}`).emit('broadcast:screen-sharer', { userId: null });
+    }
     socket.data.rtcRoom = undefined;
     socket.data.rtcMode = undefined;
     socket.data.rtcConversationId = undefined;
     socket.data.rtcSpeaking = false;
   });
-  socket.on('disconnecting', () => {
+  socket.on('disconnecting', async () => {
     const rtcRoom = socket.data.rtcRoom as string | undefined;
+    const rtcMode = socket.data.rtcMode as string | undefined;
+    const rtcConversationId = socket.data.rtcConversationId as string | undefined;
     if (rtcRoom && socket.rooms.has(rtcRoom)) socket.to(rtcRoom).emit('rtc:peer-left', { userId });
+    if (rtcMode === 'SCREEN' && rtcConversationId) {
+      await prisma.liveBroadcast.updateMany({
+        where: { conversationId: rtcConversationId, isActive: true, screenSharerId: userId },
+        data: { screenSharerId: null }
+      });
+      io.to(`conversation:${rtcConversationId}`).emit('broadcast:screen-sharer', { userId: null });
+    }
     for (const room of socket.rooms) {
       if (!room.startsWith('conversation:')) continue;
       const anotherConnection = [...io.sockets.sockets.values()].some(other =>
