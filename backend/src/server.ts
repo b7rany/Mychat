@@ -295,10 +295,16 @@ io.on('connection', (socket) => {
         where: { id: conversationId }, select: { type: true, isActive: true }
       });
       if (!conversation?.isActive) { acknowledge?.({ success: false, error: 'CONVERSATION_UNAVAILABLE' }); return; }
+      if (mode === 'CALL_AUDIO' || mode === 'CALL_VIDEO') {
+        if (conversation.type !== 'PRIVATE') { acknowledge?.({ success: false, error: 'PRIVATE_CALL_ONLY' }); return; }
+      }
       if (conversation.type === 'PRIVATE') {
         const participants = await prisma.conversationMember.findMany({
           where: { conversationId, leftAt: null }, select: { userId: true }
         });
+        if (participants.length !== 2 || !participants.some(member => member.userId === userId)) {
+          acknowledge?.({ success: false, error: 'PRIVATE_CALL_UNAVAILABLE' }); return;
+        }
         const other = participants.find(member => member.userId !== userId);
         if (other && await isBlockedBetween(userId, other.userId)) {
           acknowledge?.({ success: false, error: 'USER_BLOCKED' }); return;
@@ -417,6 +423,22 @@ io.on('connection', (socket) => {
       socket.data.rtcSpeaking = false;
       socket.emit('rtc:access-revoked', { conversationId, reason: 'USER_BLOCKED' });
       return;
+    }
+    if (socket.data.rtcMode === 'CALL_AUDIO' || socket.data.rtcMode === 'CALL_VIDEO') {
+      const participants = await prisma.conversationMember.findMany({
+        where: { conversationId, leftAt: null }, select: { userId: true }
+      });
+      const other = participants.find(member => member.userId !== userId);
+      if (participants.length !== 2 || !other || other.userId !== parsed.data.toUserId ||
+          await isBlockedBetween(userId, other.userId)) {
+        await socket.leave(room);
+        socket.data.rtcRoom = undefined;
+        socket.data.rtcMode = undefined;
+        socket.data.rtcConversationId = undefined;
+        socket.data.rtcSpeaking = false;
+        socket.emit('rtc:access-revoked', { conversationId, reason: 'CALL_PARTICIPANT_UNAVAILABLE' });
+        return;
+      }
     }
     if (socket.data.rtcMode === 'PTT' && socket.data.rtcSpeaking === true) {
       const [ptt, member, grant] = await Promise.all([
@@ -1412,8 +1434,13 @@ app.patch('/api/conversations/:id/broadcast/requests/:requestId', authenticate, 
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
   const active = await prisma.liveBroadcast.findFirst({ where: { conversationId, isActive: true } });
   if (!active) return res.status(404).json({ error: 'NO_ACTIVE_BROADCAST' });
+  const pendingRequest = await prisma.broadcastSpeakerRequest.findFirst({
+    where: { id: String(req.params.requestId), broadcastId: active.id, status: 'PENDING' },
+    select: { id: true }
+  });
+  if (!pendingRequest) return res.status(404).json({ error: 'BROADCAST_REQUEST_NOT_FOUND' });
   const request = await prisma.broadcastSpeakerRequest.update({
-    where: { id: String(req.params.requestId) },
+    where: { id: pendingRequest.id },
     data: { status: parsed.data.decision === 'GRANT' ? 'GRANTED' : 'REJECTED', decidedAt: new Date() }
   });
   io.to(`conversation:${conversationId}`).emit('broadcast:request-updated', { userId: request.userId, status: request.status });
