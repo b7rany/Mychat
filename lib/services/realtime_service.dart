@@ -45,6 +45,11 @@ class ConversationRealtimeService {
         if (raw is Map) onMention(Map<String, dynamic>.from(raw));
       });
     }
+    if (onSupportMessage != null) {
+      socket.on('support:message', (dynamic raw) {
+        if (raw is Map) onSupportMessage(Map<String, dynamic>.from(raw));
+      });
+    }
     if (onPresence != null) {
       socket.on('presence:changed', (dynamic raw) {
         if (raw is Map) onPresence(Map<String, dynamic>.from(raw));
@@ -94,6 +99,7 @@ class AnnouncementRealtimeService {
     required String token,
     void Function(Map<String, dynamic>)? onAnnouncement,
     void Function(Map<String, dynamic>)? onMention,
+    void Function(Map<String, dynamic>)? onSupportMessage,
   }) {
     dispose();
     final socket = IO.io(
