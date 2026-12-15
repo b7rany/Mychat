@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'screens/auth_flow.dart';
 import 'services/auth_service.dart';
@@ -90,13 +92,52 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
       ),
       home: _session == null
           ? WelcomeScreen(
-              onAuthenticated: (session) => setState(() => _session = session),
+              onAuthenticated: _onAuthenticated,
               onSettingsTap: _showSettings,
             )
           : _session!.isAdmin
               ? AdminDashboard(session: _session!, onLogout: _logout)
               : MemberHomeScreen(session: _session!, onLogout: _logout),
     );
+  }
+
+  void _onAuthenticated(AuthSession session) {
+    setState(() => _session = session);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkForAppUpdate(session));
+  }
+
+  Future<void> _checkForAppUpdate(AuthSession session) async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final currentCode = int.tryParse(info.buildNumber) ?? 0;
+      final update = await AuthService().appVersion(session.token, currentCode);
+      if (update['updateAvailable'] != true || !mounted) return;
+      final forced = update['forceUpdate'] == true;
+      final url = update['downloadUrl'] as String? ?? '';
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: !forced,
+        builder: (ctx) => PopScope(
+          canPop: !forced,
+          child: AlertDialog(
+            title: Text(forced ? 'تحديث إلزامي' : 'يتوفر تحديث جديد'),
+            content: Text('الإصدار ${update['versionName']}\n\n${update['changelog'] ?? ''}'),
+            actions: [
+              if (!forced) TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('لاحقاً')),
+              FilledButton(
+                onPressed: url.isEmpty ? null : () async {
+                  final uri = Uri.tryParse(url);
+                  if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
+                },
+                child: const Text('تحميل التحديث'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (_) {
+      // Version checks must never prevent the user from opening the app.
+    }
   }
 
   void _logout() => setState(() => _session = null);
