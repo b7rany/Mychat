@@ -54,6 +54,7 @@ model User {
 
   announcementsCreated Announcement[]
   supportTickets        SupportTicket[]
+  mentionsReceived     MessageMention[]
   supportMessages       SupportMessage[]
   reportsFiled          UserReport[] @relation("ReportFiledBy")
   reportsReceived       UserReport[] @relation("ReportAgainstUser")
@@ -150,6 +151,7 @@ model Message {
   reads         MessageRead[]
   pinnedIn      PinnedMessage[]
   reports       UserReport[]
+  mentions      MessageMention[]
 
   @@index([conversationId, createdAt])
   @@index([senderId, createdAt])
@@ -390,4 +392,16 @@ model Announcement {
   createdBy      User     @relation(fields: [createdById], references: [id], onDelete: Cascade)
   @@index([isActive, createdAt])
   @@index([conversationId, isActive])
+}
+
+
+model MessageMention {
+  id                String   @id @default(cuid())
+  messageId         String
+  mentionedUserId   String
+  createdAt         DateTime @default(now())
+  message           Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  mentionedUser     User     @relation(fields: [mentionedUserId], references: [id], onDelete: Cascade)
+  @@unique([messageId, mentionedUserId])
+  @@index([mentionedUserId, createdAt])
 }
