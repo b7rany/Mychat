@@ -68,6 +68,9 @@ model Conversation {
   updatedAt   DateTime         @updatedAt
   isActive    Boolean          @default(true)
   audioMessagesEnabled Boolean @default(true)
+  imagesEnabled Boolean @default(true)
+  videosEnabled Boolean @default(true)
+  filesEnabled Boolean @default(true)
   pttEnabled Boolean @default(true)
   isPublic Boolean @default(false)
   pttMode String @default("SINGLE_SPEAKER")
