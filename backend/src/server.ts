@@ -308,7 +308,7 @@ app.post('/api/invites/:code/join', authenticate, asyncRoute(async (req, res) =>
   const tokenHash = createHash('sha256').update(code).digest('hex');
   const invite = await prisma.groupInvite.findUnique({
     where: { tokenHash },
-    include: { conversation: { select: { id: true, title: true, type: true, isActive: true } } }
+    include: { conversation: { select: { id: true, title: true, type: true, isActive: true, isPublic: true } } }
   });
   if (!invite || invite.revokedAt || invite.conversation.type !== 'GROUP' || !invite.conversation.isActive) {
     return res.status(404).json({ error: 'INVITE_NOT_FOUND' });
@@ -639,7 +639,7 @@ async function getPttState(conversationId: string) {
       select: { pttEnabled: true, pttMode: true, pttDurationSeconds: true } }),
     prisma.globalFeatureSetting.findUnique({ where: { id: 'global' }, select: { pttEnabled: true } }),
     prisma.pttRequest.findMany({ where: { conversationId, status: 'GRANTED', expiresAt: { gt: now } },
-      orderBy: { decidedAt: 'asc' }, include: { } }),
+      orderBy: { decidedAt: 'asc' } }),
     prisma.pttRequest.findMany({ where: { conversationId, status: 'PENDING' },
       orderBy: { requestedAt: 'asc' }, take: 100 })
   ]);
