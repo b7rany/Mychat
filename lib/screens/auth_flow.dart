@@ -9,6 +9,23 @@ class WelcomeScreen extends StatelessWidget {
   final SessionCallback onAuthenticated;
   final VoidCallback onSettingsTap;
 
+  Future<void> _setPttEnabled(bool value) async {
+    if (_savingPtt) return;
+    setState(() => _savingPtt = true);
+    try {
+      await _api.setAdminPttEnabled(widget.session.token, value);
+      if (mounted) {
+        setState(() => _pttEnabled = value);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(value ? 'تم تفعيل اضغط وتحدث.' : 'تم تعطيل اضغط وتحدث لجميع المجموعات.')));
+      }
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _savingPtt = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('استراحتي'), actions: [IconButton(onPressed: onSettingsTap, icon: const Icon(Icons.settings_outlined))]),
@@ -268,7 +285,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
   Map<String, dynamic>? _data;
   String? _error;
   bool _audioEnabled = true;
+  bool _pttEnabled = true;
   bool _savingAudio = false;
+  bool _savingPtt = false;
 
   @override
   void initState() { super.initState(); _load(); }
@@ -283,6 +302,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
       setState(() {
         _data = results[0];
         _audioEnabled = results[1]['audioMessagesEnabled'] == true;
+        _pttEnabled = results[1]['pttEnabled'] != false;
         _error = null;
       });
     } on ApiException catch (e) {
@@ -344,6 +364,15 @@ class _AdminDashboardState extends State<AdminDashboard> {
         padding: EdgeInsets.only(top: 12),
         child: Text('إيقاف الميزة هنا يمنع جميع الأعضاء والمجموعات من إرسال الرسائل الصوتية، حتى لو كانت مفعلة في إعدادات المجموعة.'),
       ),
+      Card(child: SwitchListTile(
+        secondary: const CircleAvatar(child: Icon(Icons.record_voice_over)),
+        title: const Text('اضغط وتحدث'),
+        subtitle: Text(_pttEnabled
+          ? 'متاحة للمجموعات وفق إعدادات كل مجموعة.'
+          : 'معطلة على مستوى التطبيق بالكامل.'),
+        value: _pttEnabled,
+        onChanged: _savingPtt ? null : _setPttEnabled,
+      )),
     ]),
   );
 }
