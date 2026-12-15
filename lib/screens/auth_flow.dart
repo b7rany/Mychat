@@ -621,6 +621,64 @@ class _AdminUsersScreenState extends State<_AdminUsersScreen> {
   );
 }
 
+class _AdminGroupMembersScreen extends StatefulWidget {
+  const _AdminGroupMembersScreen({required this.session, required this.groupId, required this.groupTitle});
+  final AuthSession session;
+  final String groupId, groupTitle;
+  @override
+  State<_AdminGroupMembersScreen> createState() => _AdminGroupMembersScreenState();
+}
+
+class _AdminGroupMembersScreenState extends State<_AdminGroupMembersScreen> {
+  final _api = AuthService();
+  List<dynamic> _members = [];
+  bool _loading = true;
+
+  @override
+  void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    try {
+      final items = await _api.adminGroupMembers(widget.session.token, widget.groupId);
+      if (mounted) setState(() { _members = items; _loading = false; });
+    } on ApiException catch (e) {
+      if (mounted) { setState(() => _loading = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))); }
+    }
+  }
+
+  Future<void> _setRole(String userId, String role) async {
+    try {
+      await _api.adminSetGroupMemberRole(widget.session.token, widget.groupId, userId, role);
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  String _role(String? value) => value == 'OWNER' ? 'مدير المجموعة' : value == 'MODERATOR' ? 'مشرف' : 'عضو';
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text('أدوار: ${widget.groupTitle}')),
+    body: _loading ? const Center(child: CircularProgressIndicator())
+      : ListView.builder(itemCount: _members.length, itemBuilder: (context, index) {
+        final member = Map<String, dynamic>.from(_members[index] as Map);
+        return Card(child: ListTile(
+          title: Text(member['displayName'] as String? ?? 'عضو'),
+          subtitle: Text('${_role(member['role'] as String?)} • ${member['publicId'] ?? '—'}'),
+          trailing: PopupMenuButton<String>(
+            onSelected: (role) => _setRole(member['userId'] as String, role),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'OWNER', child: Text('تعيينه مديراً')),
+              PopupMenuItem(value: 'MODERATOR', child: Text('تعيينه مشرفاً')),
+              PopupMenuItem(value: 'MEMBER', child: Text('جعله عضواً')),
+            ],
+          ),
+        ));
+      }),
+  );
+}
+
 class _AdminGroupsScreen extends StatefulWidget {
   const _AdminGroupsScreen({required this.session});
   final AuthSession session;
@@ -699,7 +757,12 @@ class _AdminGroupsScreenState extends State<_AdminGroupsScreen> {
           title: Text(group['title'] as String? ?? 'مجموعة'),
           subtitle: Text('${group['isPublic'] == true ? 'عامة' : 'خاصة'} • $count عضو • ${group['isActive'] == true ? 'نشطة' : 'متوقفة'}'),
           onTap: () => _edit(group),
-          trailing: IconButton(onPressed: () => _delete(group), icon: const Icon(Icons.delete_outline)),
+          trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [
+            IconButton(tooltip: 'إدارة الأدوار', onPressed: () => Navigator.push(context, MaterialPageRoute(
+              builder: (_) => _AdminGroupMembersScreen(session: widget.session, groupId: group['id'] as String, groupTitle: group['title'] as String? ?? 'مجموعة'))),
+              icon: const Icon(Icons.manage_accounts_outlined)),
+            IconButton(onPressed: () => _delete(group), icon: const Icon(Icons.delete_outline)),
+          ]),
         ));
       }),
   );
