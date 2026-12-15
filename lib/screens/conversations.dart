@@ -2159,6 +2159,65 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } finally { if (mounted) setState(() => _saving = false); }
   }
+  Future<void> _changePassword() async {
+    final current = TextEditingController(), next = TextEditingController(), confirm = TextEditingController();
+    final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('تغيير كلمة المرور'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: current, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
+        const SizedBox(height: 10),
+        TextField(controller: next, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة')),
+        const SizedBox(height: 10),
+        TextField(controller: confirm, obscureText: true, decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور الجديدة')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تغيير')),
+      ],
+    ));
+    if (accepted == true) {
+      if (next.text.length < 10 || next.text != confirm.text) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تأكد من تطابق كلمتي المرور وأن تكون الجديدة 10 أحرف على الأقل.')));
+      } else {
+        try {
+          await _api.changePassword(token: widget.session.token, currentPassword: current.text, newPassword: next.text);
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تغيير كلمة المرور بنجاح.')));
+        } on ApiException catch (e) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        }
+      }
+    }
+    current.dispose(); next.dispose(); confirm.dispose();
+  }
+
+  Future<void> _deleteAccount() async {
+    final password = TextEditingController();
+    final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('حذف الحساب نهائياً'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('سيتم حذف الحساب نهائياً. أدخل كلمة المرور للتأكيد. لا يمكن التراجع عن العملية.'),
+        const SizedBox(height: 10),
+        TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error), child: const Text('حذف الحساب')),
+      ],
+    ));
+    if (accepted == true && password.text.isNotEmpty) {
+      try {
+        await _api.deleteMyAccount(token: widget.session.token, password: password.text);
+        if (mounted) {
+          Navigator.of(context).popUntil((route) => route.isFirst);
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حذف الحساب.')));
+        }
+      } on ApiException catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+    password.dispose();
+  }
+
   Future<void> _saveSecurity() async {
     if (_currentPassword.text.isEmpty || _question.text.trim().length < 5 || _answer.text.trim().length < 2 || _saving) return;
     setState(() => _saving = true);
@@ -2187,6 +2246,19 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
         const SizedBox(height: 10),
         SizedBox(width: double.infinity, child: FilledButton(onPressed: _saving ? null : _saveProfile, child: const Text('حفظ الملف الشخصي'))),
       ]))),
+      Card(child: ListTile(
+        leading: const Icon(Icons.password),
+        title: const Text('تغيير كلمة المرور'),
+        subtitle: const Text('تحديث كلمة مرور الحساب والتحقق منها.'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: _changePassword,
+      )),
+      Card(child: ListTile(
+        leading: Icon(Icons.delete_forever, color: Theme.of(context).colorScheme.error),
+        title: Text('حذف الحساب نهائياً', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        subtitle: const Text('يتطلب تأكيد كلمة المرور.'),
+        onTap: _deleteAccount,
+      )),
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Text('تغيير سؤال الأمان', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
