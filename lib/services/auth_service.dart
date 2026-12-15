@@ -101,6 +101,8 @@ class AuthService {
       case 'AUDIO_MESSAGES_DISABLED_GLOBALLY':
       case 'AUDIO_MESSAGES_DISABLED':
         return 'الرسائل الصوتية معطلة من مدير التطبيق أو مدير المجموعة.';
+      case 'PUBLIC_GROUP_NOT_FOUND':
+        return 'المجموعة العامة غير موجودة أو لم تعد متاحة.';
       case 'USER_NOT_FOUND':
         return 'لم يتم العثور على العضو بهذا المعرف.';
       case 'CANNOT_MESSAGE_SELF':
@@ -252,8 +254,16 @@ class AuthService {
   Future<String> openPrivateConversation(String token, String publicId) async =>
       (await _authorizedPost('/api/conversations/private', token, {'publicId': publicId}))['conversationId'] as String;
 
-  Future<String> createGroup(String token, String title, String description) async =>
-      ((await _authorizedPost('/api/conversations/groups', token, {'title': title, 'description': description}))['conversation'] as Map<String, dynamic>)['id'] as String;
+  Future<String> createGroup(String token, String title, String description, {bool isPublic = false}) async =>
+      ((await _authorizedPost('/api/conversations/groups', token,
+        {'title': title, 'description': description, 'isPublic': isPublic}))['conversation'] as Map<String, dynamic>)['id'] as String;
+
+  Future<List<dynamic>> publicGroups(String token) async =>
+      (await _authorizedGet('/api/groups/public', token))['groups'] as List<dynamic>;
+
+  Future<void> joinPublicGroup(String token, String groupId) async {
+    await _authorizedPost('/api/groups/$groupId/join', token, {});
+  }
 
   Future<List<dynamic>> messages(String token, String conversationId) async =>
       (await _authorizedGet('/api/conversations/$conversationId/messages', token))['messages'] as List<dynamic>;
