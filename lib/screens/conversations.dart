@@ -129,8 +129,17 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                     subtitle: Text(last?['content'] as String? ?? (group ? 'مجموعة جديدة' : 'ابدأ المحادثة'),
                       maxLines: 1, overflow: TextOverflow.ellipsis),
                     trailing: Text('${item['memberCount'] ?? 2}'),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(
-                      session: widget.session, conversationId: item['id'] as String, title: title.isEmpty ? 'محادثة' : title, isGroup: group, myRole: item['role'] as String? ?? 'MEMBER', canPin: item['canPin'] == true || item['role'] == 'OWNER')).then((_) => _load()),
+                    onTap: () async {
+                      await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(
+                        session: widget.session,
+                        conversationId: item['id'] as String,
+                        title: title.isEmpty ? 'محادثة' : title,
+                        isGroup: group,
+                        myRole: item['role'] as String? ?? 'MEMBER',
+                        canPin: item['canPin'] == true || item['role'] == 'OWNER',
+                      )));
+                      if (mounted) await _load();
+                    },
                   );
                 },
               ),
