@@ -201,6 +201,8 @@ model GlobalFeatureSetting {
   id                  String   @id @default("global")
   audioMessagesEnabled Boolean @default(true)
   pttEnabled Boolean @default(true)
+  voiceCallsEnabled Boolean @default(true)
+  videoCallsEnabled Boolean @default(true)
   updatedAt           DateTime @updatedAt
 }
 
