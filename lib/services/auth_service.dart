@@ -94,6 +94,8 @@ class AuthService {
         return 'إجابة سؤال الأمان غير صحيحة.';
       case 'RECOVERY_NOT_AVAILABLE':
         return 'لا تتوفر طريقة استعادة لهذا الحساب.';
+      case 'ACCOUNT_HISTORY_POLICY_REQUIRED':
+        return 'لا يمكن حذف الحساب حالياً لأن له رسائل أو استطلاعات أو مجموعات. نحتاج تحديد مصير هذه البيانات أولاً.';
       case 'CURRENT_PASSWORD_INCORRECT':
         return 'كلمة المرور الحالية غير صحيحة.';
       case 'ADMIN_ONLY':
@@ -224,6 +226,10 @@ class AuthService {
       'securityQuestion': question,
       'securityAnswer': answer,
     });
+  }
+
+  Future<void> deleteMyAccount({required String token, required String password}) async {
+    await _authorizedPost('/api/me/delete', token, {'password': password});
   }
 
   Future<void> changePassword({
