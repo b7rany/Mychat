@@ -412,6 +412,27 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  Future<void> _leaveGroup() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('مغادرة المجموعة'),
+        content: const Text('هل تريد مغادرة هذه المجموعة؟ لن تتمكن من قراءة الرسائل أثناء غيابك.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('مغادرة')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await _api.leaveConversation(widget.session.token, widget.conversationId);
+      if (mounted) Navigator.pop(context);
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _addMember() async {
     final controller = TextEditingController();
     final id = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
@@ -561,6 +582,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (widget.isGroup) IconButton(tooltip: 'الرسائل المثبتة', onPressed: _showPins, icon: const Icon(Icons.push_pin_outlined)),
       if (widget.isGroup) IconButton(tooltip: 'أعضاء المجموعة', onPressed: _manageMembers, icon: const Icon(Icons.groups_outlined)),
       if (widget.isGroup && (widget.myRole == 'OWNER' || widget.myRole == 'MODERATOR')) IconButton(tooltip: 'إضافة عضو', onPressed: _addMember, icon: const Icon(Icons.person_add_alt_1)),
+      if (widget.isGroup && widget.myRole != 'OWNER') IconButton(tooltip: 'مغادرة المجموعة', onPressed: _leaveGroup, icon: const Icon(Icons.exit_to_app)),
     ]),
     body: Column(children: [
       if (_error != null) MaterialBanner(content: Text(_error!), actions: [
