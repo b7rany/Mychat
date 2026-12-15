@@ -303,6 +303,9 @@ class AuthService {
     await _authorizedPatch('/api/conversations/$conversationId/audio-settings', token, {'enabled': enabled});
   }
 
+  Future<Map<String, dynamic>> rtcIceServers(String token) async =>
+      _authorizedGet('/api/rtc/ice-servers', token);
+
   Future<Map<String, dynamic>> adminFeatures(String token) async =>
       _authorizedGet('/api/features', token);
 
