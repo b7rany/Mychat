@@ -1096,6 +1096,8 @@ class _AdminAnnouncementsScreen extends StatefulWidget {
 class _AdminAnnouncementsScreenState extends State<_AdminAnnouncementsScreen> {
   final _api = AuthService();
   List<dynamic> _items = [];
+  List<dynamic> _groups = [];
+  List<dynamic> _users = [];
   bool _loading = true;
 
   @override
@@ -1106,18 +1108,62 @@ class _AdminAnnouncementsScreenState extends State<_AdminAnnouncementsScreen> {
       final results = await Future.wait([
         _api.adminAnnouncements(widget.session.token),
         _api.adminGroups(widget.session.token),
+        _api.adminUsers(widget.session.token),
       ]);
-      if (mounted) setState(() { _items = results[0]; _groups = results[1]; _loading = false; });
+      if (mounted) setState(() { _items = results[0]; _groups = results[1]; _users = results[2]; _loading = false; });
     } on ApiException catch (e) {
       if (mounted) { setState(() => _loading = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))); }
     }
+  }
+
+  Future<Set<String>?> _pickRecipients({
+    required String title,
+    required List<dynamic> entries,
+    required Set<String> initial,
+    required String labelKey,
+  }) async {
+    final selected = Set<String>.from(initial);
+    return showDialog<Set<String>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(builder: (dialogContext, refresh) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: double.maxFinite,
+          height: MediaQuery.of(dialogContext).size.height * .55,
+          child: entries.isEmpty
+              ? const Center(child: Text('لا توجد عناصر متاحة.'))
+              : ListView.builder(
+                  itemCount: entries.length,
+                  itemBuilder: (context, index) {
+                    final item = Map<String, dynamic>.from(entries[index] as Map);
+                    final id = item['id'] as String;
+                    final name = item[labelKey]?.toString() ?? item['displayName']?.toString() ?? id;
+                    final detail = item['publicId']?.toString();
+                    return CheckboxListTile(
+                      value: selected.contains(id),
+                      title: Text(name),
+                      subtitle: detail == null ? null : Text('المعرف: $detail'),
+                      onChanged: (checked) => refresh(() {
+                        if (checked == true) { selected.add(id); } else { selected.remove(id); }
+                      }),
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, selected), child: const Text('تأكيد الاختيار')),
+        ],
+      )),
+    );
   }
 
   Future<void> _create() async {
     final title = TextEditingController();
     final body = TextEditingController();
     String audience = 'ALL';
-    String? conversationId;
+    Set<String> groupIds = {};
+    Set<String> userIds = {};
     final result = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
       title: const Text('إعلان جديد'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1125,35 +1171,70 @@ class _AdminAnnouncementsScreenState extends State<_AdminAnnouncementsScreen> {
         TextField(controller: body, minLines: 3, maxLines: 6, decoration: const InputDecoration(labelText: 'نص الإعلان')),
         DropdownButtonFormField<String>(
           value: audience,
-          decoration: const InputDecoration(labelText: 'الجمهور'),
+          decoration: const InputDecoration(labelText: 'الجمهور المستهدف'),
           items: const [
-            DropdownMenuItem(value: 'ALL', child: Text('جميع الأعضاء')),
-            DropdownMenuItem(value: 'GROUP', child: Text('مجموعة محددة')),
+            DropdownMenuItem(value: 'ALL', child: Text('الجميع: كل الحسابات النشطة')),
+            DropdownMenuItem(value: 'GROUPS', child: Text('المجموعات: أعضاء المجموعات المختارة')),
+            DropdownMenuItem(value: 'GROUPS_AND_MEMBERS', child: Text('المجموعات وأعضاء محددون')),
+            DropdownMenuItem(value: 'MEMBERS', child: Text('أعضاء محددون فقط')),
           ],
-          onChanged: (value) => refresh(() { audience = value ?? 'ALL'; conversationId = null; }),
+          onChanged: (value) => refresh(() { audience = value ?? 'ALL'; }),
         ),
-        if (audience == 'GROUP')
-          DropdownButtonFormField<String>(
-            value: conversationId,
-            decoration: const InputDecoration(labelText: 'اختر المجموعة'),
-            items: _groups.map((raw) {
-              final group = Map<String, dynamic>.from(raw as Map);
-              return DropdownMenuItem(value: group['id'] as String, child: Text(group['title'] as String? ?? 'مجموعة'));
-            }).toList(),
-            onChanged: (value) => refresh(() => conversationId = value),
+        if (audience == 'GROUPS' || audience == 'GROUPS_AND_MEMBERS')
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.groups_outlined),
+            title: const Text('اختيار المجموعات'),
+            subtitle: Text('تم اختيار ${groupIds.length} مجموعة'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              final picked = await _pickRecipients(title: 'المجموعات المستهدفة', entries: _groups, initial: groupIds, labelKey: 'title');
+              if (picked != null) refresh(() => groupIds = picked);
+            },
           ),
+        if (audience == 'MEMBERS' || audience == 'GROUPS_AND_MEMBERS')
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.people_outline),
+            title: const Text('اختيار الأعضاء'),
+            subtitle: Text('تم اختيار ${userIds.length} عضواً'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              final picked = await _pickRecipients(title: 'الأعضاء المستهدفون', entries: _users.where((raw) => raw is Map && raw['isActive'] == true).toList(), initial: userIds, labelKey: 'displayName');
+              if (picked != null) refresh(() => userIds = picked);
+            },
+          ),
+        const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Text('سيظهر الإعلان للمستلمين داخل التطبيق، ويصلهم تنبيه لحظي عند اتصالهم.'),
+        ),
       ])),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('نشر')),
       ],
     )));
-    if (result != true || title.text.trim().length < 3 || body.text.trim().length < 3 || (audience == 'GROUP' && conversationId == null)) return;
+    final needsGroups = audience == 'GROUPS' || audience == 'GROUPS_AND_MEMBERS';
+    final needsMembers = audience == 'MEMBERS' || audience == 'GROUPS_AND_MEMBERS';
+    if (result != true || title.text.trim().length < 3 || body.text.trim().length < 3 ||
+        (needsGroups && groupIds.isEmpty) || (needsMembers && userIds.isEmpty)) {
+      title.dispose();
+      body.dispose();
+      return;
+    }
     try {
-      await _api.createAdminAnnouncement(widget.session.token, title.text.trim(), body.text.trim(), audience: audience, conversationId: conversationId);
+      await _api.createAdminAnnouncement(
+        widget.session.token, title.text.trim(), body.text.trim(),
+        audience: audience,
+        conversationIds: needsGroups ? groupIds.toList() : const [],
+        recipientUserIds: needsMembers ? userIds.toList() : const [],
+      );
       await _load();
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      title.dispose();
+      body.dispose();
     }
   }
 

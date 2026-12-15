@@ -10,13 +10,51 @@ import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { PrismaClient } from '@prisma/client';
 import multer from 'multer';
-import { randomUUID, randomBytes, createHash } from 'node:crypto';
+import { randomUUID, randomBytes, createHash, createHmac } from 'node:crypto';
+import { cert, initializeApp } from 'firebase-admin/app';
+import { getMessaging } from 'firebase-admin/messaging';
 import { mkdirSync, createReadStream, readdirSync, readFileSync, writeFileSync, statSync, cpSync, existsSync, statfsSync } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import os from 'node:os';
 
 const prisma = new PrismaClient();
+let firebaseAdminApp: ReturnType<typeof initializeApp> | null = null;
+try {
+  const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  if (serviceAccount) firebaseAdminApp = initializeApp({ credential: cert(JSON.parse(serviceAccount)) }, 'esterahaati-fcm');
+} catch (error) {
+  console.error('Firebase Admin initialization failed:', error instanceof Error ? error.name : 'UnknownError');
+}
+async function sendPushToUsers(userIds: string[], title: string, body: string, data: Record<string, string>) {
+  if (!firebaseAdminApp || userIds.length === 0) return;
+  try {
+    const tokens = await prisma.devicePushToken.findMany({
+      where: { userId: { in: [...new Set(userIds)] } }, select: { token: true }
+    });
+    const messaging = getMessaging(firebaseAdminApp);
+    for (let offset = 0; offset < tokens.length; offset += 500) {
+      const batch = tokens.slice(offset, offset + 500);
+      try {
+        const result = await messaging.sendEachForMulticast({
+          tokens: batch.map(item => item.token),
+          notification: { title, body },
+          data,
+          android: { priority: 'high' }
+        });
+        const invalidTokens = result.responses.flatMap((response, index) =>
+          !response.success && ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'].includes(response.error?.code ?? '')
+            ? [batch[index].token] : []);
+        if (invalidTokens.length) await prisma.devicePushToken.deleteMany({ where: { token: { in: invalidTokens } } });
+      } catch (error) {
+        console.error('FCM delivery failed:', error instanceof Error ? error.name : 'UnknownError');
+      }
+    }
+  } catch (error) {
+    // Push delivery is best-effort and must never roll back a successfully stored announcement.
+    console.error('FCM token lookup failed:', error instanceof Error ? error.name : 'UnknownError');
+  }
+}
 const app = express();
 const mediaDir = path.resolve(process.env.MEDIA_DIR ?? './uploads');
 mkdirSync(mediaDir, { recursive: true });
@@ -570,12 +608,21 @@ const registerSchema = z.object({
   securityAnswer: z.string().trim().min(2).max(200)
 });
 
-app.get('/api/rtc/ice-servers', authenticate, asyncRoute(async (_req, res) => {
+app.get('/api/rtc/ice-servers', authenticate, asyncRoute(async (req, res) => {
   const iceServers: Array<Record<string, unknown>> = [
     { urls: ['stun:stun.l.google.com:19302'] }
   ];
   const turnUrls = process.env.TURN_URL?.split(',').map(value => value.trim()).filter(Boolean) ?? [];
-  if (turnUrls.length > 0 && process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) {
+  const sharedSecret = process.env.TURN_SHARED_SECRET;
+  if (turnUrls.length > 0 && sharedSecret && sharedSecret.length >= 32) {
+    // Coturn REST API credentials: username expiry is Unix seconds, password is
+    // base64(HMAC-SHA1(sharedSecret, username)). Clients receive a one-hour credential.
+    const expiresAt = Math.floor(Date.now() / 1000) + 60 * 60;
+    const username = `${expiresAt}:${req.auth!.userId}`;
+    const credential = createHmac('sha1', sharedSecret).update(username).digest('base64');
+    iceServers.push({ urls: turnUrls, username, credential });
+  } else if (turnUrls.length > 0 && process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) {
+    // Legacy static credentials remain supported for existing deployments.
     iceServers.push({
       urls: turnUrls,
       username: process.env.TURN_USERNAME,
@@ -583,6 +630,24 @@ app.get('/api/rtc/ice-servers', authenticate, asyncRoute(async (_req, res) => {
     });
   }
   return res.json({ iceServers });
+}));
+
+app.post('/api/push-tokens', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({ token: z.string().trim().min(20).max(4096), platform: z.enum(['ANDROID', 'IOS']).default('ANDROID') }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  await prisma.devicePushToken.upsert({
+    where: { token: parsed.data.token },
+    update: { userId: req.auth!.userId, platform: parsed.data.platform },
+    create: { userId: req.auth!.userId, token: parsed.data.token, platform: parsed.data.platform }
+  });
+  return res.json({ success: true });
+}));
+
+app.delete('/api/push-tokens', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({ token: z.string().trim().min(20).max(4096) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  await prisma.devicePushToken.deleteMany({ where: { token: parsed.data.token, userId: req.auth!.userId } });
+  return res.json({ success: true });
 }));
 
 app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'esterahaati-api' }));
@@ -1173,7 +1238,7 @@ app.post('/api/conversations/:id/messages', authenticate, asyncRoute(async (req,
   if (senderAccount.isWriteRestricted) return res.status(403).json({ error: 'WRITING_RESTRICTED' });
   const conversation = await prisma.conversation.findUnique({
     where: { id: conversationId },
-    select: { type: true, members: { where: { leftAt: null }, select: { userId: true } } }
+    select: { type: true, title: true, members: { where: { leftAt: null }, select: { userId: true } } }
   });
   if (conversation?.type === 'PRIVATE') {
     const other = conversation.members.find(member => member.userId !== req.auth!.userId);
@@ -1217,6 +1282,12 @@ app.post('/api/conversations/:id/messages', authenticate, asyncRoute(async (req,
     for (const mentionedUserId of mentionedUserIds) {
       io.to(`user:${mentionedUserId}`).emit('mention:new', mentionPayload);
     }
+    await sendPushToUsers(
+      mentionedUserIds,
+      `إشارة جديدة في ${conversation?.title ?? 'المجموعة'}`,
+      `${message.sender.displayName}: ${message.content.slice(0, 120)}`,
+      { type: 'MENTION', conversationId, messageId: message.id }
+    );
   }
   return res.status(201).json({ message });
 }));
@@ -2020,13 +2091,21 @@ app.get('/api/announcements', authenticate, asyncRoute(async (req, res) => {
       userId: req.auth!.userId, leftAt: null,
       conversation: { is: { type: 'GROUP', isActive: true } }
     },
-    select: { conversationId: true }
+    select: { conversationId: true, joinedAt: true }
   });
-  const groupIds = memberships.map(item => item.conversationId);
+  // A member only sees group-targeted announcements published after their latest join.
+  const groupAnnouncementFilters = memberships.flatMap(item => [
+    { audience: 'GROUP', conversationId: item.conversationId, createdAt: { gte: item.joinedAt } },
+    { audience: { in: ['GROUPS', 'GROUPS_AND_MEMBERS'] }, conversationIds: { has: item.conversationId }, createdAt: { gte: item.joinedAt } }
+  ]);
   const announcements = await prisma.announcement.findMany({
     where: {
       isActive: true,
-      OR: [{ audience: 'ALL', conversationId: null }, { audience: 'GROUP', conversationId: { in: groupIds } }]
+      OR: [
+        { audience: 'ALL', conversationId: null },
+        ...groupAnnouncementFilters,
+        { audience: { in: ['MEMBERS', 'GROUPS_AND_MEMBERS'] }, recipientUserIds: { has: req.auth!.userId } }
+      ]
     },
     orderBy: { createdAt: 'desc' },
     take: 100,
@@ -2040,31 +2119,53 @@ app.post('/api/admin/announcements', authenticate, asyncRoute(async (req, res) =
   const parsed = z.object({
     title: z.string().trim().min(3).max(120),
     body: z.string().trim().min(3).max(4000),
-    audience: z.enum(['ALL', 'GROUP']),
-    conversationId: z.string().min(1).optional()
+    audience: z.enum(['ALL', 'GROUPS', 'GROUPS_AND_MEMBERS', 'MEMBERS']),
+    conversationIds: z.array(z.string().min(1)).max(100).default([]),
+    recipientUserIds: z.array(z.string().min(1)).max(500).default([])
   }).safeParse(req.body);
-  if (!parsed.success || (parsed.success && parsed.data.audience === 'GROUP' && !parsed.data.conversationId)) {
-    return res.status(400).json({ error: 'INVALID_INPUT' });
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const { audience, conversationIds, recipientUserIds } = parsed.data;
+  const needsGroups = audience === 'GROUPS' || audience === 'GROUPS_AND_MEMBERS';
+  const needsMembers = audience === 'MEMBERS' || audience === 'GROUPS_AND_MEMBERS';
+  if ((needsGroups && conversationIds.length === 0) || (!needsGroups && conversationIds.length > 0) ||
+      (needsMembers && recipientUserIds.length === 0) || (!needsMembers && recipientUserIds.length > 0) ||
+      new Set(conversationIds).size !== conversationIds.length ||
+      new Set(recipientUserIds).size !== recipientUserIds.length) {
+    return res.status(400).json({ error: 'INVALID_AUDIENCE_RECIPIENTS' });
   }
-  if (parsed.data.audience === 'GROUP') {
-    const group = await prisma.conversation.findFirst({
-      where: { id: parsed.data.conversationId!, type: 'GROUP', isActive: true }, select: { id: true }
+  if (needsGroups) {
+    const groups = await prisma.conversation.findMany({
+      where: { id: { in: conversationIds }, type: 'GROUP', isActive: true }, select: { id: true }
     });
-    if (!group) return res.status(404).json({ error: 'GROUP_NOT_FOUND' });
+    if (groups.length !== conversationIds.length) return res.status(404).json({ error: 'GROUP_NOT_FOUND' });
+  }
+  if (needsMembers) {
+    const users = await prisma.user.findMany({
+      where: { id: { in: recipientUserIds }, isActive: true }, select: { id: true }
+    });
+    if (users.length !== recipientUserIds.length) return res.status(404).json({ error: 'USER_NOT_FOUND' });
   }
   const announcement = await prisma.announcement.create({
-    data: { ...parsed.data, createdById: req.auth.userId },
-    select: { id: true, title: true, body: true, audience: true, conversationId: true, createdAt: true }
+    data: { title: parsed.data.title, body: parsed.data.body, audience, conversationIds, recipientUserIds, createdById: req.auth.userId }
   });
-  const audienceUserIds = parsed.data.audience === 'ALL'
-    ? (await prisma.user.findMany({ where: { isActive: true }, select: { id: true } })).map(user => user.id)
-    : (await prisma.conversationMember.findMany({
-        where: { conversationId: parsed.data.conversationId!, leftAt: null },
-        select: { userId: true }
-      })).map(member => member.userId);
+  const targetIds = new Set<string>(recipientUserIds);
+  if (needsGroups) {
+    const members = await prisma.conversationMember.findMany({
+      where: { conversationId: { in: conversationIds }, leftAt: null, user: { isActive: true } },
+      select: { userId: true }
+    });
+    for (const member of members) targetIds.add(member.userId);
+  }
+  if (audience === 'ALL') {
+    const users = await prisma.user.findMany({ where: { isActive: true }, select: { id: true } });
+    for (const user of users) targetIds.add(user.id);
+  }
   const payload = { ...announcement, kind: 'ANNOUNCEMENT' };
-  for (const recipientId of audienceUserIds) io.to(`user:${recipientId}`).emit('announcement:new', payload);
-  return res.status(201).json({ announcement });
+  for (const recipientId of targetIds) io.to(`user:${recipientId}`).emit('announcement:new', payload);
+  await sendPushToUsers([...targetIds], announcement.title, announcement.body.slice(0, 180), {
+    type: 'ANNOUNCEMENT', announcementId: announcement.id
+  });
+  return res.status(201).json({ announcement, recipientsCount: targetIds.size });
 }));
 
 app.get('/api/admin/announcements', authenticate, asyncRoute(async (req, res) => {
@@ -2516,7 +2617,7 @@ app.post('/api/conversations/:id/attachments', authenticate, (req, res, next) =>
   const category = mime.startsWith('image/') ? 'images' : mime.startsWith('video/') ? 'videos' : mime.startsWith('audio/') ? 'audio' : 'files';
   const [globalSetting, conversation] = await Promise.all([
     prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } }),
-    prisma.conversation.findUnique({ where: { id: conversationId }, select: { type: true, audioMessagesEnabled: true, imagesEnabled: true, videosEnabled: true, filesEnabled: true } })
+    prisma.conversation.findUnique({ where: { id: conversationId }, select: { type: true, title: true, audioMessagesEnabled: true, imagesEnabled: true, videosEnabled: true, filesEnabled: true } })
   ]);
   const globalEnabled = category === 'images' ? globalSetting?.imagesEnabled !== false :
     category === 'videos' ? globalSetting?.videosEnabled !== false :
@@ -2547,6 +2648,19 @@ app.post('/api/conversations/:id/attachments', authenticate, (req, res, next) =>
     include: { sender: { select: { id: true, publicId: true, displayName: true } } }
   });
   await prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+  io.to(`conversation:${conversationId}`).emit('message:new', message);
+  if (isAnnouncement) {
+    const recipients = await prisma.conversationMember.findMany({
+      where: { conversationId, leftAt: null, userId: { not: req.auth!.userId }, user: { isActive: true } },
+      select: { userId: true }
+    });
+    await sendPushToUsers(
+      recipients.map(item => item.userId),
+      `إعلان صوتي في ${conversation?.title ?? 'المجموعة'}`,
+      `${message.sender.displayName} أرسل إعلاناً صوتياً.`,
+      { type: 'AUDIO_ANNOUNCEMENT', conversationId, messageId: message.id }
+    );
+  }
   return res.status(201).json({ message });
 }));
 

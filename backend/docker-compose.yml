@@ -7,11 +7,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}
       POSTGRES_DB: ${POSTGRES_DB:-esterahaati}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - esterahaati_db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U esterahaati -d esterahaati"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-esterahaati} -d ${POSTGRES_DB:-esterahaati}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -27,14 +27,46 @@ services:
       ADMIN_USERNAME: ${ADMIN_USERNAME:?Set ADMIN_USERNAME in backend/.env}
       ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:?Set ADMIN_INITIAL_PASSWORD in backend/.env}
       MEDIA_DIR: /app/uploads
+      BACKUP_DIR: /app/backups
+      PORT: 8080
+      INVITE_BASE_URL: ${INVITE_BASE_URL:-}
+      TURN_URL: ${TURN_URL:-}
+      TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:-}
+      TURN_USERNAME: ${TURN_USERNAME:-}
+      TURN_CREDENTIAL: ${TURN_CREDENTIAL:-}
+      FIREBASE_SERVICE_ACCOUNT_JSON: ${FIREBASE_SERVICE_ACCOUNT_JSON:-}
     ports:
       - "8080:8080"
     volumes:
       - ./:/app
       - esterahaati_uploads:/app/uploads
+      - esterahaati_backups:/app/backups
     depends_on:
       postgres:
         condition: service_healthy
+
+  coturn:
+    image: coturn/coturn:4.6.2
+    profiles: ["turn"]
+    restart: unless-stopped
+    command:
+      - "-n"
+      - "--log-file=stdout"
+      - "--realm=${TURN_REALM:-esterahaati.local}"
+      - "--use-auth-secret"
+      - "--static-auth-secret=${TURN_SHARED_SECRET:-local-dev-only-change-me}"
+      - "--listening-port=3478"
+      - "--min-port=49160"
+      - "--max-port=49200"
+      - "--fingerprint"
+      - "--no-multicast-peers"
+      - "--no-cli"
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      - "49160-49200:49160-49200/udp"
+
 volumes:
   esterahaati_db:
   esterahaati_uploads:
+  esterahaati_backups:

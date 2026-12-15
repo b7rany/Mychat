@@ -352,6 +352,14 @@ class AuthService {
   Future<Map<String, dynamic>> rtcIceServers(String token) async =>
       _authorizedGet('/api/rtc/ice-servers', token);
 
+  Future<void> registerPushToken(String token, String pushToken, {String platform = 'ANDROID'}) async {
+    await _authorizedPost('/api/push-tokens', token, {'token': pushToken, 'platform': platform});
+  }
+
+  Future<void> removePushToken(String token, String pushToken) async {
+    await _authorizedDelete('/api/push-tokens', token, body: {'token': pushToken});
+  }
+
   Future<void> setAdminMediaFeatures(String token, {bool? imagesEnabled, bool? videosEnabled, bool? filesEnabled}) async {
     await _authorizedPatch('/api/admin/media-features', token, {
       if (imagesEnabled != null) 'imagesEnabled': imagesEnabled,
@@ -690,10 +698,20 @@ class AuthService {
   Future<List<dynamic>> announcements(String token) async =>
       (await _authorizedGet('/api/announcements', token))['announcements'] as List<dynamic>;
 
-  Future<void> createAdminAnnouncement(String token, String title, String body, {String audience = 'ALL', String? conversationId}) async {
+  Future<void> createAdminAnnouncement(
+    String token,
+    String title,
+    String body, {
+    String audience = 'ALL',
+    List<String> conversationIds = const [],
+    List<String> recipientUserIds = const [],
+  }) async {
     await _authorizedPost('/api/admin/announcements', token, {
-      'title': title, 'body': body, 'audience': audience,
-      if (conversationId != null) 'conversationId': conversationId,
+      'title': title,
+      'body': body,
+      'audience': audience,
+      'conversationIds': conversationIds,
+      'recipientUserIds': recipientUserIds,
     });
   }
 

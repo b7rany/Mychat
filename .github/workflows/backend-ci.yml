@@ -11,6 +11,20 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: esterahaati
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: esterahaati
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U esterahaati -d esterahaati"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -35,6 +49,11 @@ jobs:
         run: npx prisma validate
         env:
           DATABASE_URL: postgresql://esterahaati:change_me@localhost:5432/esterahaati?schema=public
+
+      - name: Apply all database migrations
+        run: npm run db:migrate
+        env:
+          DATABASE_URL: postgresql://esterahaati:test_password@localhost:5432/esterahaati?schema=public
 
       - name: Build TypeScript
         run: npm run build

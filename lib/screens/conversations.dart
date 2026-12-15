@@ -1936,8 +1936,9 @@ class _MentionNotificationsScreenState extends State<MentionNotificationsScreen>
 }
 
 class AnnouncementsScreen extends StatefulWidget {
-  const AnnouncementsScreen({super.key, required this.session});
+  const AnnouncementsScreen({super.key, required this.session, this.initialAnnouncementId});
   final AuthSession session;
+  final String? initialAnnouncementId;
   @override
   State<AnnouncementsScreen> createState() => _AnnouncementsScreenState();
 }
@@ -1969,10 +1970,36 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
   Future<void> _load() async {
     try {
       final items = await _api.announcements(widget.session.token);
-      if (mounted) setState(() { _items = items; _loading = false; _error = null; });
+      if (!mounted) return;
+      setState(() { _items = items; _loading = false; _error = null; });
+      final announcementId = widget.initialAnnouncementId;
+      if (announcementId != null) {
+        for (final raw in items) {
+          if (raw is Map && raw['id'] == announcementId) {
+            final item = Map<String, dynamic>.from(raw);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _showAnnouncement(item);
+            });
+            break;
+          }
+        }
+      }
     } on ApiException catch (e) {
       if (mounted) setState(() { _loading = false; _error = e.message; });
     }
+  }
+
+  Future<void> _showAnnouncement(Map<String, dynamic> item) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(item['title'] as String? ?? 'إعلان'),
+        content: SingleChildScrollView(child: Text(item['body'] as String? ?? '')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إغلاق')),
+        ],
+      ),
+    );
   }
 
   @override
@@ -1990,6 +2017,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
           title: Text(item['title'] as String? ?? ''),
           subtitle: Text('${item['body'] ?? ''}\n${item['conversation']?['title'] ?? 'إعلان عام'}'),
           isThreeLine: true,
+          onTap: () => _showAnnouncement(item),
         ));
       }),
   );

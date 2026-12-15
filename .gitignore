@@ -22,3 +22,10 @@ android/key.properties
 # Runtime data and local backups
 backend/backups/
 backend/uploads/
+
+# Secrets and Firebase configuration
+.env
+.env.*
+!.env.example
+**/google-services.json
+**/*service-account*.json

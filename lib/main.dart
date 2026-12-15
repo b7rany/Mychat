@@ -1,13 +1,27 @@
+import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'screens/auth_flow.dart';
+import 'screens/conversations.dart';
 import 'services/auth_service.dart';
 
-void main() {
+bool _firebaseReady = false;
+final GlobalKey<NavigatorState> _appNavigatorKey = GlobalKey<NavigatorState>();
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Firebase.initializeApp();
+    _firebaseReady = true;
+  } catch (_) {
+    // Firebase is optional until the project-specific Android config is supplied.
+  }
   runApp(const EsterahtiApp());
 }
 
@@ -21,11 +35,20 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
   ThemeMode _themeMode = ThemeMode.system;
   Locale _locale = const Locale('ar');
   AuthSession? _session;
+  StreamSubscription<String>? _pushTokenRefresh;
+  StreamSubscription<RemoteMessage>? _pushOpenSubscription;
 
   @override
   void initState() {
     super.initState();
     _loadPreferences();
+  }
+
+  @override
+  void dispose() {
+    unawaited(_pushTokenRefresh?.cancel());
+    unawaited(_pushOpenSubscription?.cancel());
+    super.dispose();
   }
 
   Future<void> _loadPreferences() async {
@@ -55,6 +78,7 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
     const seed = Color(0xFF087F73);
     return MaterialApp(
       title: 'استراحتي',
+      navigatorKey: _appNavigatorKey,
       debugShowCheckedModeBanner: false,
       locale: _locale,
       supportedLocales: const [Locale('ar'), Locale('en')],
@@ -103,7 +127,77 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
 
   void _onAuthenticated(AuthSession session) {
     setState(() => _session = session);
+    unawaited(_configurePush(session));
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkForAppUpdate(session));
+  }
+
+  Future<void> _configurePush(AuthSession session) async {
+    if (!_firebaseReady) return;
+    try {
+      await FirebaseMessaging.instance.requestPermission(alert: true, badge: true, sound: true);
+      final pushToken = await FirebaseMessaging.instance.getToken();
+      if (pushToken != null) {
+        await AuthService().registerPushToken(session.token, pushToken,
+          platform: Platform.isIOS ? 'IOS' : 'ANDROID');
+      }
+      await _pushTokenRefresh?.cancel();
+      _pushTokenRefresh = FirebaseMessaging.instance.onTokenRefresh.listen((value) {
+        unawaited(AuthService().registerPushToken(session.token, value,
+          platform: Platform.isIOS ? 'IOS' : 'ANDROID'));
+      });
+      await _pushOpenSubscription?.cancel();
+      _pushOpenSubscription = FirebaseMessaging.onMessageOpenedApp.listen((message) {
+        unawaited(_openPushTarget(message, session));
+      });
+      final initial = await FirebaseMessaging.instance.getInitialMessage();
+      if (initial != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          unawaited(_openPushTarget(initial, session));
+        });
+      }
+    } catch (_) {
+      // Missing Firebase project configuration must not block sign-in.
+    }
+  }
+
+  Future<void> _openPushTarget(RemoteMessage message, AuthSession session) async {
+    final type = message.data['type'];
+    if (type == 'ANNOUNCEMENT') {
+      _appNavigatorKey.currentState?.push(MaterialPageRoute(
+        builder: (_) => AnnouncementsScreen(
+          session: session,
+          initialAnnouncementId: message.data['announcementId'],
+        ),
+      ));
+      return;
+    }
+    if (type == 'AUDIO_ANNOUNCEMENT' || type == 'MENTION') {
+      final conversationId = message.data['conversationId'];
+      if (conversationId == null) return;
+      try {
+        final conversations = await AuthService().conversations(session.token);
+        Map<String, dynamic>? target;
+        for (final item in conversations) {
+          if (item is Map && item['id'] == conversationId) {
+            target = Map<String, dynamic>.from(item);
+            break;
+          }
+        }
+        if (target == null || target['type'] != 'GROUP' || !mounted) return;
+        _appNavigatorKey.currentState?.push(MaterialPageRoute(
+          builder: (_) => ChatRoomScreen(
+            session: session,
+            conversationId: conversationId,
+            title: target?['title']?.toString() ?? 'مجموعة',
+            isGroup: true,
+            myRole: target?['role']?.toString() ?? 'MEMBER',
+            canPin: target?['canPin'] == true,
+          ),
+        ));
+      } catch (_) {
+        // A notification for a group the member can no longer access is ignored.
+      }
+    }
   }
 
   Future<void> _checkForAppUpdate(AuthSession session) async {
@@ -140,7 +234,20 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
     }
   }
 
-  void _logout() => setState(() => _session = null);
+  void _logout() {
+    final session = _session;
+    if (session != null && _firebaseReady) {
+      unawaited(() async {
+        try {
+          final token = await FirebaseMessaging.instance.getToken();
+          if (token != null) await AuthService().removePushToken(session.token, token);
+        } catch (_) {}
+      }());
+    }
+    unawaited(_pushTokenRefresh?.cancel());
+    unawaited(_pushOpenSubscription?.cancel());
+    setState(() => _session = null);
+  }
 
   void _showSettings() {
     showModalBottomSheet<void>(
