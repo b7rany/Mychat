@@ -4,11 +4,13 @@ import '../services/auth_service.dart';
 typedef SessionCallback = void Function(AuthSession session);
 
 class WelcomeScreen extends StatelessWidget {
-  const WelcomeScreen({super.key, required this.onAuthenticated});
+  const WelcomeScreen({super.key, required this.onAuthenticated, required this.onSettingsTap});
   final SessionCallback onAuthenticated;
+  final VoidCallback onSettingsTap;
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('استراحتي'), actions: [IconButton(onPressed: onSettingsTap, icon: const Icon(Icons.settings_outlined))]),
     body: SafeArea(child: Center(child: SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: Column(
