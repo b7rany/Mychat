@@ -284,12 +284,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   String? _error;
   bool _autoDownloadMedia = false;
   String? _mediaCacheDirectory;
+  List<dynamic> _mentionMembers = [];
+  String? _mentionQuery;
 
   @override
   void initState() {
     super.initState();
     _loadMediaPreferences();
     _load();
+    if (widget.isGroup) _loadMentionMembers();
     _realtime.connect(
       token: widget.session.token,
       conversationId: widget.conversationId,
@@ -388,6 +391,50 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       conversationId: widget.conversationId,
       mode: mode,
     )));
+  }
+
+  Future<void> _loadMentionMembers() async {
+    try {
+      final members = await _api.groupMembers(widget.session.token, widget.conversationId);
+      if (mounted) setState(() => _mentionMembers = members);
+    } on ApiException catch (_) {}
+  }
+
+  void _updateMentionQuery(String value) {
+    final at = value.lastIndexOf('@');
+    if (at < 0 || (at > 0 && value[at - 1].trim().isNotEmpty && value[at - 1] != ' ')) {
+      if (_mentionQuery != null) setState(() => _mentionQuery = null);
+      return;
+    }
+    final query = value.substring(at + 1);
+    if (query.contains(RegExp(r'\\s'))) {
+      if (_mentionQuery != null) setState(() => _mentionQuery = null);
+      return;
+    }
+    setState(() => _mentionQuery = query);
+  }
+
+  void _selectMention(String name) {
+    final value = _text.text;
+    final at = value.lastIndexOf('@');
+    if (at < 0) return;
+    final next = '${value.substring(0, at)}@‎$name ';
+    _text.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    setState(() => _mentionQuery = null);
+  }
+
+  List<Map<String, dynamic>> get _mentionSuggestions {
+    final query = (_mentionQuery ?? '').toLowerCase();
+    final matches = _mentionMembers
+      .whereType<Map>()
+      .map((raw) => Map<String, dynamic>.from(raw))
+      .where((member) => (member['displayName'] as String? ?? '').toLowerCase().contains(query))
+      .take(6)
+      .toList();
+    return matches;
   }
 
   Future<void> _loadMediaPreferences() async {
@@ -1493,6 +1540,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           child: Align(alignment: Alignment.centerLeft,
             child: Text('$_typingName يكتب الآن...', style: Theme.of(context).textTheme.labelSmall?.copyWith(
               color: Theme.of(context).colorScheme.primary, fontStyle: FontStyle.italic)))),
+      if (widget.isGroup && _mentionQuery != null)
+        SizedBox(height: 48, child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          children: [
+            ActionChip(label: const Text('@الكل'), onPressed: () => _selectMention('all')),
+            ..._mentionSuggestions.map((member) => Padding(
+              padding: const EdgeInsetsDirectional.only(start: 6),
+              child: ActionChip(
+                avatar: const Icon(Icons.person_outline, size: 16),
+                label: Text(member['displayName'] as String? ?? 'عضو'),
+                onPressed: () => _selectMention(member['displayName'] as String? ?? 'عضو'),
+              ),
+            )),
+          ],
+        )),
       SafeArea(top: false, child: Padding(
         padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
         child: Row(children: [
@@ -1508,6 +1571,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           Expanded(child: TextField(enabled: !_recording && _previewPath == null, controller: _text, minLines: 1, maxLines: 4,
             textInputAction: TextInputAction.send, onSubmitted: (_) => _send(),
             onChanged: (value) {
+              if (widget.isGroup) _updateMentionQuery(value);
               if (value.trim().isEmpty) {
                 _typingTimer?.cancel();
                 if (_typingSent) { _typingSent = false; _realtime.setTyping(false); }
