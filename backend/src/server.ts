@@ -988,6 +988,7 @@ app.get('/api/conversations/:id/messages', authenticate, asyncRoute(async (req, 
   const conversationId = String(req.params.id);
   const membership = await activeMembership(conversationId, req.auth!.userId);
   if (!membership) return res.status(403).json({ error: 'NOT_A_MEMBER' });
+  if (await privateConversationBlocked(conversationId, req.auth!.userId)) return res.status(403).json({ error: 'USER_BLOCKED' });
   const before = req.query.before ? new Date(String(req.query.before)) : undefined;
   if (before && Number.isNaN(before.getTime())) return res.status(400).json({ error: 'INVALID_CURSOR' });
   const messages = await prisma.message.findMany({
