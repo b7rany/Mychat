@@ -107,6 +107,10 @@ class AuthService {
         return 'طلب الانضمام قيد المراجعة بالفعل.';
       case 'JOIN_REQUEST_NOT_FOUND':
         return 'طلب الانضمام غير موجود أو تمت معالجته.';
+      case 'INVITE_NOT_FOUND':
+        return 'رابط الدعوة غير صالح أو تم إلغاؤه.';
+      case 'GROUP_NOT_FOUND':
+        return 'المجموعة غير موجودة.';
       case 'PUBLIC_GROUP_NOT_FOUND':
         return 'المجموعة العامة غير موجودة أو لم تعد متاحة.';
       case 'USER_NOT_FOUND':
@@ -300,6 +304,18 @@ class AuthService {
   Future<void> setAdminAudioEnabled(String token, bool enabled) async {
     await _authorizedPatch('/api/admin/features', token, {'audioMessagesEnabled': enabled});
   }
+
+  Future<Map<String, dynamic>> groupInvite(String token, String groupId) async =>
+      _authorizedGet('/api/conversations/$groupId/invite', token);
+
+  Future<Map<String, dynamic>> createGroupInvite(String token, String groupId) async =>
+      _authorizedPost('/api/conversations/$groupId/invite', token, {});
+
+  Future<void> revokeGroupInvite(String token, String groupId) async =>
+      _authorizedDelete('/api/conversations/$groupId/invite', token);
+
+  Future<Map<String, dynamic>> joinByInvite(String token, String inviteCode) async =>
+      _authorizedPost('/api/invites/$inviteCode/join', token, {});
 
   Future<void> requestPrivateGroupJoin(String token, String groupId) async {
     await _authorizedPost('/api/groups/$groupId/request', token, {});
