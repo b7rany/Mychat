@@ -37,6 +37,8 @@ model User {
   publicId              String?  @unique @db.VarChar(3)
   username              String   @unique
   displayName           String
+  profileEmoji          String   @default("🙂")
+  bio                   String   @default("")
   passwordHash          String
   securityQuestion      String?
   securityAnswerHash    String?
