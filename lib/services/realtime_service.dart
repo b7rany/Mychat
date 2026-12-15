@@ -10,6 +10,7 @@ class ConversationRealtimeService {
     required String conversationId,
     required void Function(Map<String, dynamic>) onMessage,
     required void Function(Map<String, dynamic>) onTyping,
+    void Function(Map<String, dynamic>)? onRead,
     void Function(Map<String, dynamic>)? onIncomingCall,
     void Function(Map<String, dynamic>)? onBroadcastStarted,
     void Function(Map<String, dynamic>)? onBroadcastEnded,
@@ -32,6 +33,11 @@ class ConversationRealtimeService {
     socket.on('typing:update', (dynamic raw) {
       if (raw is Map) onTyping(Map<String, dynamic>.from(raw));
     });
+    if (onRead != null) {
+      socket.on('messages:read', (dynamic raw) {
+        if (raw is Map) onRead(Map<String, dynamic>.from(raw));
+      });
+    }
     if (onIncomingCall != null) {
       socket.on('rtc:incoming-call', (dynamic raw) {
         if (raw is Map) onIncomingCall(Map<String, dynamic>.from(raw));
