@@ -64,6 +64,22 @@ class WelcomeScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _setAdminMedia({bool? images, bool? videos, bool? files}) async {
+    if (_savingMedia) return;
+    setState(() => _savingMedia = true);
+    try {
+      await _api.setAdminMediaFeatures(widget.session.token, imagesEnabled: images, videosEnabled: videos, filesEnabled: files);
+      if (!mounted) return;
+      setState(() {
+        if (images != null) _imagesEnabled = images;
+        if (videos != null) _videosEnabled = videos;
+        if (files != null) _filesEnabled = files;
+      });
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally { if (mounted) setState(() => _savingMedia = false); }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('استراحتي'), actions: [IconButton(onPressed: onSettingsTap, icon: const Icon(Icons.settings_outlined))]),
@@ -328,6 +344,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
   bool _videoCallsEnabled = true;
   bool _liveBroadcastEnabled = true;
   bool _screenSharingEnabled = true;
+  bool _imagesEnabled = true, _videosEnabled = true, _filesEnabled = true;
+  bool _savingMedia = false;
   bool _savingBroadcast = false;
   bool _savingAudio = false;
   bool _savingPtt = false;
@@ -351,6 +369,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
         _videoCallsEnabled = results[1]['videoCallsEnabled'] != false;
         _liveBroadcastEnabled = results[1]['liveBroadcastEnabled'] != false;
         _screenSharingEnabled = results[1]['screenSharingEnabled'] != false;
+        _imagesEnabled = results[1]['imagesEnabled'] != false;
+        _videosEnabled = results[1]['videosEnabled'] != false;
+        _filesEnabled = results[1]['filesEnabled'] != false;
         _error = null;
       });
     } on ApiException catch (e) {
@@ -440,6 +461,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
         value: _screenSharingEnabled,
         onChanged: _savingBroadcast ? null : (value) => _setBroadcastFeature(screenSharing: value),
       )),
+      const Padding(padding: EdgeInsets.only(top: 16, bottom: 8), child: Text('التحكم بالوسائط والملفات', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+      Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.image)), title: const Text('إرسال الصور'), value: _imagesEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(images: v))),
+      Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.video_library)), title: const Text('إرسال الفيديو'), value: _videosEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(videos: v))),
+      Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.attach_file)), title: const Text('إرسال الملفات والمستندات'), value: _filesEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(files: v))),
       Card(child: SwitchListTile(
         secondary: const CircleAvatar(child: Icon(Icons.record_voice_over)),
         title: const Text('اضغط وتحدث'),
