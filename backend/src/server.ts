@@ -453,6 +453,7 @@ app.patch('/api/conversations/:id/join-requests/:requestId', authenticate, async
     await prisma.conversationMember.create({ data: { conversationId, userId: request.userId, role: 'MEMBER' } });
   }
   await prisma.groupJoinRequest.update({ where: { id: request.id }, data: { status: 'APPROVED' } });
+  await recordGroupJoin(conversationId, request.userId);
   return res.json({ success: true, status: 'APPROVED' });
 }));
 
