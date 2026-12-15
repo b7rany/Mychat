@@ -29,6 +29,7 @@ enum MessageType {
   IMAGE
   VIDEO
   FILE
+  AUDIO
 }
 
 model User {
