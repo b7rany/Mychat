@@ -48,6 +48,14 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
             MaterialPageRoute(builder: (_) => MentionNotificationsScreen(session: widget.session)))),
         ));
       },
+      onAnnouncement: (event) {
+        if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('إعلان جديد: ${event['title'] ?? ''}'),
+          action: SnackBarAction(label: 'عرض', onPressed: () => Navigator.push(context,
+            MaterialPageRoute(builder: (_) => AnnouncementsScreen(session: widget.session)))),
+        ));
+      },
     );
   }
 
