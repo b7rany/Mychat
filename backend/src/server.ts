@@ -80,6 +80,39 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
   return res.status(201).json({ user });
 }));
 
+app.post('/api/auth/recovery-question', asyncRoute(async (req, res) => {
+  const parsed = z.object({ publicId: z.string().regex(/^\\d{3}$/) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const user = await prisma.user.findUnique({
+    where: { publicId: parsed.data.publicId },
+    select: { securityQuestion: true }
+  });
+  if (!user?.securityQuestion) return res.status(404).json({ error: 'RECOVERY_NOT_AVAILABLE' });
+  return res.json({ securityQuestion: user.securityQuestion });
+}));
+
+app.post('/api/auth/recover', asyncRoute(async (req, res) => {
+  const parsed = z.object({
+    publicId: z.string().regex(/^\\d{3}$/),
+    securityAnswer: z.string().trim().min(2).max(200),
+    newPassword: z.string().min(10).max(128)
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+
+  const user = await prisma.user.findUnique({ where: { publicId: parsed.data.publicId } });
+  if (!user?.securityAnswerHash ||
+      !(await bcrypt.compare(parsed.data.securityAnswer.toLocaleLowerCase(), user.securityAnswerHash))) {
+    return res.status(401).json({ error: 'RECOVERY_VERIFICATION_FAILED' });
+  }
+
+  const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { passwordHash, forcePasswordChange: false }
+  });
+  return res.json({ success: true });
+}));
+
 app.post('/api/auth/login', asyncRoute(async (req, res) => {
   const schema = z.object({ username: z.string().trim().min(1), password: z.string().min(1).max(128) });
   const parsed = schema.safeParse(req.body);
