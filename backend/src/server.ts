@@ -1521,6 +1521,19 @@ app.patch('/api/conversations/:id/ptt/settings', authenticate, asyncRoute(async 
   if (parsed.data.durationSeconds !== undefined) data.pttDurationSeconds = parsed.data.durationSeconds;
   const group = await prisma.conversation.update({ where: { id: conversationId }, data,
     select: { pttEnabled: true, pttMode: true, pttDurationSeconds: true } });
+  if (parsed.data.enabled === false) {
+    const active = await prisma.pttRequest.findMany({
+      where: { conversationId, status: { in: ['PENDING', 'GRANTED'] } },
+      select: { userId: true }
+    });
+    await prisma.pttRequest.updateMany({
+      where: { conversationId, status: { in: ['PENDING', 'GRANTED'] } },
+      data: { status: 'REVOKED', decidedAt: new Date(), expiresAt: new Date() }
+    });
+    for (const speaker of active) {
+      io.to(`rtc:PTT:${conversationId}`).emit('rtc:force-stop', { userId: speaker.userId });
+    }
+  }
   return res.json({ enabled: group.pttEnabled, mode: group.pttMode, durationSeconds: group.pttDurationSeconds });
 }));
 
@@ -1678,6 +1691,11 @@ app.post('/api/conversations/:id/ptt/stop-speaker', authenticate, asyncRoute(asy
   if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
   const parsed = z.object({ userId: z.string().min(1) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const target = await prisma.conversationMember.findFirst({
+    where: { conversationId, userId: parsed.data.userId, leftAt: null },
+    select: { id: true }
+  });
+  if (!target) return res.status(404).json({ error: 'MEMBER_NOT_FOUND' });
   await prisma.pttRequest.updateMany({
     where: { conversationId, userId: parsed.data.userId, status: 'GRANTED' },
     data: { status: 'REVOKED', decidedAt: new Date(), expiresAt: new Date() }
@@ -1735,9 +1753,10 @@ app.patch('/api/conversations/:id/ptt/direct-access', authenticate, asyncRoute(a
   if (!member.count) return res.status(404).json({ error: 'MEMBER_NOT_FOUND' });
   if (!parsed.data.allowed) {
     await prisma.pttRequest.updateMany({
-      where: { conversationId, userId: parsed.data.userId, status: 'GRANTED' },
+      where: { conversationId, userId: parsed.data.userId, status: { in: ['PENDING', 'GRANTED'] } },
       data: { status: 'REVOKED', decidedAt: new Date(), expiresAt: new Date() }
     });
+    io.to(`rtc:PTT:${conversationId}`).emit('rtc:force-stop', { userId: parsed.data.userId });
   }
   return res.json({ success: true, allowed: parsed.data.allowed });
 }));
