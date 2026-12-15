@@ -684,7 +684,6 @@ app.get('/api/conversations', authenticate, asyncRoute(async (req, res) => {
   });
   const visibleMemberships = await Promise.all(memberships.map(async membership => {
     if (membership.conversation.type !== 'PRIVATE') return membership;
-    const other = membership.conversation.members.find(member => member.user.publicId !== req.auth!.userId);
     const otherMemberId = await prisma.conversationMember.findFirst({
       where: { conversationId: membership.conversation.id, userId: { not: req.auth!.userId }, leftAt: null },
       select: { userId: true }
@@ -692,7 +691,7 @@ app.get('/api/conversations', authenticate, asyncRoute(async (req, res) => {
     if (otherMemberId && await isBlockedBetween(req.auth!.userId, otherMemberId.userId)) return null;
     return membership;
   }));
-  return res.json({ conversations: visibleMemberships.filter((membership): membership is NonNullable<typeof membership> => membership !== null).map((membership) => ({
+  return res.json({ conversations: visibleMemberships.flatMap(membership => membership ? [membership] : []).map((membership) => ({
     id: membership.conversation.id,
     type: membership.conversation.type,
     title: membership.conversation.title,
