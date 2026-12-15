@@ -231,6 +231,10 @@ class AuthService {
   Future<Map<String, dynamic>> myProfile(String token) async =>
       _authorizedGet('/api/me', token);
 
+  Future<void> updateMyPublicId(String token, String publicId) async {
+    await _authorizedPatch('/api/me/public-id', token, {'publicId': publicId});
+  }
+
   Future<Map<String, dynamic>> updateMyProfile(String token, {String? displayName, String? profileEmoji, String? bio}) async =>
       _authorizedPatch('/api/me/profile', token, {
         if (displayName != null) 'displayName': displayName,
