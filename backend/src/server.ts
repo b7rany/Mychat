@@ -154,7 +154,7 @@ app.post('/api/auth/change-password', authenticate, asyncRoute(async (req, res) 
 async function activeMembership(conversationId: string, userId: string) {
   return prisma.conversationMember.findFirst({
     where: { conversationId, userId, leftAt: null },
-    select: { id: true, role: true, joinedAt: true, isMuted: true }
+    select: { id: true, role: true, joinedAt: true, isMuted: true, canPin: true }
   });
 }
 
@@ -178,6 +178,7 @@ app.get('/api/conversations', authenticate, asyncRoute(async (req, res) => {
     title: membership.conversation.title,
     description: membership.conversation.description,
     role: membership.role,
+    canPin: membership.canPin,
     joinedAt: membership.joinedAt,
     memberCount: membership.conversation.members.length,
     members: membership.conversation.members.map((m) => ({ publicId: m.user.publicId, displayName: m.user.displayName })),
