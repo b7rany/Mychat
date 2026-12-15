@@ -1470,11 +1470,43 @@ class GroupMembersScreen extends StatefulWidget {
 
 class _GroupMembersScreenState extends State<GroupMembersScreen> {
   final _api = AuthService();
+  final _realtime = ConversationRealtimeService();
   List<dynamic> _members = [];
+  final Set<String> _onlineIds = {};
   bool _loading = true;
 
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    _load();
+    _realtime.connect(
+      token: widget.session.token,
+      conversationId: widget.conversationId,
+      onMessage: (_) {},
+      onTyping: (_) {},
+      onPresence: (event) {
+        if (!mounted) return;
+        if (event['snapshot'] == true || event['userIds'] is List) {
+          final ids = (event['userIds'] as List<dynamic>? ?? const []).whereType<String>().toSet();
+          setState(() { _onlineIds..clear()..addAll(ids); });
+        } else if (event['userId'] is String) {
+          setState(() {
+            if (event['online'] == true) {
+              _onlineIds.add(event['userId'] as String);
+            } else {
+              _onlineIds.remove(event['userId'] as String);
+            }
+          });
+        }
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _realtime.dispose();
+    super.dispose();
+  }
 
   Future<void> _load() async {
     try {
@@ -1548,13 +1580,19 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
           return ListTile(
             leading: CircleAvatar(child: Text(((member['displayName'] as String?)?.isNotEmpty == true ? (member['displayName'] as String).substring(0, 1) : '?'))),
             title: Text(member['displayName'] as String? ?? 'عضو'),
-            subtitle: Text(role == 'OWNER' ? 'مدير المجموعة' : role == 'MODERATOR'
-              ? (member['canPin'] == true ? 'مشرف • يستطيع تثبيت الرسائل' : 'مشرف')
-              : (member['canPttDirectly'] == true ? 'عضو • تحدث مباشر' : 'عضو')),
-            trailing: options.isEmpty ? null : PopupMenuButton<String>(
+            subtitle: Text([
+              role == 'OWNER' ? 'مدير المجموعة' : role == 'MODERATOR'
+                ? (member['canPin'] == true ? 'مشرف • يستطيع تثبيت الرسائل' : 'مشرف')
+                : (member['canPttDirectly'] == true ? 'عضو • تحدث مباشر' : 'عضو'),
+              _onlineIds.contains(member['userId']) ? 'متصل الآن' : 'غير متصل',
+            ].join(' • ')),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.circle, size: 9, color: _onlineIds.contains(member['userId']) ? Colors.green : Colors.grey),
+              if (options.isNotEmpty) PopupMenuButton<String>(
               onSelected: (value) => _action(value, member),
               itemBuilder: (_) => options,
-            ),
+              ),
+            ]),
           );
         },
       ),
