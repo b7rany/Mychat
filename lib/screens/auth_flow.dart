@@ -63,7 +63,7 @@ class _LoginScreenState extends State<LoginScreen> {
         final ok = await Navigator.push<bool>(context, MaterialPageRoute(
           builder: (_) => ChangePasswordScreen(session: session, initialPassword: _password.text)));
         if (ok != true || !mounted) return;
-        widget.onAuthenticated(AuthSession(token: session.token, username: session.username,
+        widget.onAuthenticated(AuthSession(token: session.token, userId: session.userId, username: session.username,
           displayName: session.displayName, role: session.role, publicId: session.publicId, mustChangePassword: false));
       } else {
         widget.onAuthenticated(session);
