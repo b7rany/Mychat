@@ -500,6 +500,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminGroupsScreen(session: widget.session))),
       )),
       Card(child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.history_toggle_off)),
+        title: const Text('سياسة الاحتفاظ بالرسائل'),
+        subtitle: const Text('تحديد مدة الحذف التلقائي واستثناء رسائل مهمة.'),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminRetentionScreen(session: widget.session))),
+      )),
+      Card(child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.backup_outlined)),
         title: const Text('النسخ الاحتياطي والاستعادة'),
         subtitle: const Text('نسخة يدوية الآن، ومراجعة النسخ اليومية واستعادتها.'),
@@ -688,6 +695,101 @@ class _AdminGroupsScreenState extends State<_AdminGroupsScreen> {
           trailing: IconButton(onPressed: () => _delete(group), icon: const Icon(Icons.delete_outline)),
         ));
       }),
+  );
+}
+
+class _AdminRetentionScreen extends StatefulWidget {
+  const _AdminRetentionScreen({required this.session});
+  final AuthSession session;
+  @override
+  State<_AdminRetentionScreen> createState() => _AdminRetentionScreenState();
+}
+
+class _AdminRetentionScreenState extends State<_AdminRetentionScreen> {
+  final _api = AuthService();
+  final _days = TextEditingController();
+  List<dynamic> _exempt = [];
+  bool _loading = true;
+  bool _saving = false;
+
+  @override
+  void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    try {
+      final data = await _api.adminRetention(widget.session.token);
+      if (mounted) setState(() {
+        _days.text = (data['retentionDays'] ?? 0).toString();
+        _exempt = data['exemptMessages'] as List<dynamic>? ?? [];
+        _loading = false;
+      });
+    } on ApiException catch (e) {
+      if (mounted) { setState(() => _loading = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))); }
+    }
+  }
+
+  Future<void> _save() async {
+    final days = int.tryParse(_days.text.trim());
+    if (days == null || days < 0 || days > 3650) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('أدخل عدد أيام من 0 إلى 3650.')));
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await _api.setAdminRetentionDays(widget.session.token, days);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(days == 0 ? 'تم إيقاف الحذف التلقائي.' : 'سيتم حذف الرسائل بعد $days يوم.')));
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally { if (mounted) setState(() => _saving = false); }
+  }
+
+  Future<void> _removeExemption(String id) async {
+    try { await _api.setMessageRetentionExemption(widget.session.token, id, false); await _load(); }
+    on ApiException catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))); }
+  }
+
+  Future<void> _deleteAll() async {
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('حذف الرسائل المستثناة'),
+      content: const Text('سيتم حذف جميع الرسائل المستثناة نهائياً. هل أنت متأكد؟'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حذف الكل')),
+      ],
+    ));
+    if (ok != true) return;
+    try {
+      final count = await _api.deleteAllRetentionExemptMessages(widget.session.token);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تم حذف $count رسالة.')));
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('الاحتفاظ بالرسائل')),
+    body: _loading ? const Center(child: CircularProgressIndicator())
+      : ListView(padding: const EdgeInsets.all(16), children: [
+        TextField(controller: _days, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'مدة الاحتفاظ بالأيام', helperText: '0 لإيقاف الحذف التلقائي. الرسائل المثبتة والمستثناة لا تُحذف.')),
+        const SizedBox(height: 8),
+        FilledButton(onPressed: _saving ? null : _save, child: const Text('حفظ السياسة')),
+        const SizedBox(height: 20),
+        const Text('الرسائل المستثناة من الحذف', style: TextStyle(fontWeight: FontWeight.bold)),
+        if (_exempt.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('لا توجد رسائل مستثناة.')),
+        ..._exempt.map((raw) {
+          final item = Map<String, dynamic>.from(raw as Map);
+          final sender = Map<String, dynamic>.from(item['sender'] as Map);
+          return Card(child: ListTile(
+            title: Text(sender['displayName'] as String? ?? 'عضو'),
+            subtitle: Text(item['content'] as String? ?? ''),
+            trailing: IconButton(tooltip: 'إعادة الرسالة لسياسة الحذف', onPressed: () => _removeExemption(item['id'] as String), icon: const Icon(Icons.restore)),
+          ));
+        }),
+        if (_exempt.isNotEmpty) OutlinedButton.icon(onPressed: _deleteAll, icon: const Icon(Icons.delete_forever), label: const Text('حذف جميع الرسائل المستثناة')),
+      ]),
   );
 }
 
