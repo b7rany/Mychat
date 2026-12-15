@@ -387,6 +387,16 @@ io.on('connection', (socket) => {
         other.id !== socket.id && other.data.userId === userId && other.rooms.has(room));
       if (!anotherConnection) io.to(room).emit('presence:changed', { userId, online: false });
     }
+    const otherSession = [...io.sockets.sockets.values()].some(other => other.id !== socket.id && other.data.userId === userId);
+    if (!otherSession) {
+      const lastSeenAt = new Date();
+      await prisma.user.updateMany({ where: { id: userId }, data: { lastSeenAt } });
+      for (const room of socket.rooms) {
+        if (room.startsWith('conversation:')) {
+          io.to(room).emit('presence:changed', { userId, online: false, lastSeenAt: lastSeenAt.toISOString() });
+        }
+      }
+    }
   });
 });
 
@@ -869,7 +879,7 @@ app.get('/api/conversations/:id/join-requests', authenticate, asyncRoute(async (
   const requests = await prisma.groupJoinRequest.findMany({
     where: { conversationId, status: 'PENDING' },
     orderBy: { createdAt: 'asc' },
-    include: { user: { select: { id: true, publicId: true, displayName: true } } }
+    include: { user: { select: { id: true, publicId: true, displayName: true, lastSeenAt: true } } }
   });
   return res.json({ requests: requests.map(r => ({
     id: r.id, userId: r.user.id, publicId: r.user.publicId,
@@ -1860,7 +1870,7 @@ app.get('/api/conversations/:id/users/:userId/profile', authenticate, asyncRoute
   if (!targetMembership) return res.status(404).json({ error: 'USER_NOT_FOUND' });
   const user = await prisma.user.findUnique({
     where: { id: targetUserId },
-    select: { id: true, publicId: true, displayName: true, profileEmoji: true, bio: true, role: true, createdAt: true }
+    select: { id: true, publicId: true, displayName: true, profileEmoji: true, bio: true, role: true, createdAt: true, lastSeenAt: true }
   });
   if (!user) return res.status(404).json({ error: 'USER_NOT_FOUND' });
   return res.json({ user });
@@ -1876,7 +1886,7 @@ app.get('/api/conversations/:id/members', authenticate, asyncRoute(async (req, r
     include: { user: { select: { id: true, publicId: true, displayName: true } } }
   });
   return res.json({ members: members.map((m) => ({
-    userId: m.user.id, publicId: m.user.publicId, displayName: m.user.displayName,
+    userId: m.user.id, publicId: m.user.publicId, displayName: m.user.displayName, lastSeenAt: m.user.lastSeenAt,
     role: m.role, canPin: m.canPin, canPttDirectly: m.canPttDirectly, joinedAt: m.joinedAt
   })) });
 }));
