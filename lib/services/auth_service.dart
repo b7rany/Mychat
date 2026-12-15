@@ -310,6 +310,13 @@ class AuthService {
     await _authorizedPatch('/api/admin/features', token, {'audioMessagesEnabled': enabled});
   }
 
+  Future<void> setAdminCallFeatures(String token, {bool? voiceCallsEnabled, bool? videoCallsEnabled}) async {
+    await _authorizedPatch('/api/admin/calls', token, {
+      if (voiceCallsEnabled != null) 'voiceCallsEnabled': voiceCallsEnabled,
+      if (videoCallsEnabled != null) 'videoCallsEnabled': videoCallsEnabled,
+    });
+  }
+
 
 
   Future<Map<String, dynamic>> groupSettings(String token, String groupId) async =>
