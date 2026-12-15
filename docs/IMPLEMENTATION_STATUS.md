@@ -323,3 +323,5 @@
 
 - أضيف عدّاد للإشارات غير المقروءة في شريط التطبيق، ويُحدّث لحظياً عند وصول إشارة جديدة، ثم يعاد احتسابه بعد فتح صندوق الإشعارات.
 - أضيفت تنبيهات صوتية لحالات منح ميكروفون اضغط وتحدث وسحبه أو انتهاء مدته، وكذلك تغيّر حالة طلب الانتظار.
+
+- Personal block management: added `GET /api/users/blocked` to return the current user's blocked accounts with public profile details, plus the Flutter `blockedUsers` service method. A dedicated management screen is still pending.
