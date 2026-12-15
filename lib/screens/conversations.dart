@@ -6,6 +6,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 import '../services/auth_service.dart';
 
 class ConversationsScreen extends StatefulWidget {
@@ -472,6 +474,81 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
 
+
+  Future<void> _manageInvite() async {
+    String? code;
+    String? url;
+    bool active = false;
+    bool loading = true;
+    try {
+      final status = await _api.groupInvite(widget.session.token, widget.conversationId);
+      active = status['active'] == true;
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context, showDragHandle: true,
+      builder: (sheet) => StatefulBuilder(builder: (sheetContext, refresh) {
+        Future<void> generate() async {
+          refresh(() => loading = true);
+          try {
+            final result = await _api.createGroupInvite(widget.session.token, widget.conversationId);
+            code = result['code'] as String?;
+            url = result['url'] as String?;
+            active = true;
+          } on ApiException catch (e) {
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+          } finally {
+            if (sheetContext.mounted) refresh(() => loading = false);
+          }
+        }
+        Future<void> revoke() async {
+          try {
+            await _api.revokeGroupInvite(widget.session.token, widget.conversationId);
+            code = null; url = null; active = false;
+            if (sheetContext.mounted) refresh(() {});
+          } on ApiException catch (e) {
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+          }
+        }
+        final inviteText = url ?? (code == null ? '' : 'رمز دعوة مجموعة ${widget.title}: $code');
+        return SafeArea(child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Text('رابط دعوة المجموعة', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Text(active ? 'الدعوة الحالية غير محدودة الاستخدام. إنشاء دعوة جديدة يلغي الرمز السابق.' : 'لا يوجد رابط دعوة نشط حالياً.'),
+            if (code != null) ...[
+              const SizedBox(height: 12),
+              SelectableText(url ?? code!, textAlign: TextAlign.center),
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: inviteText));
+                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نسخ الدعوة.')));
+                },
+                icon: const Icon(Icons.copy), label: const Text('نسخ الدعوة')),
+              OutlinedButton.icon(
+                onPressed: () => Share.share(inviteText, subject: 'دعوة للانضمام إلى ${widget.title}'),
+                icon: const Icon(Icons.share), label: const Text('مشاركة عبر واتساب أو تطبيق آخر')),
+            ],
+            FilledButton(
+              onPressed: loading ? null : generate,
+              child: Text(active ? 'تجديد رابط الدعوة' : 'إنشاء رابط دعوة'),
+            ),
+            if (active) TextButton(
+              onPressed: loading ? null : revoke,
+              child: const Text('إلغاء الدعوة الحالية'),
+            ),
+            if (loading) const LinearProgressIndicator(),
+          ]),
+        ));
+      }),
+    );
+  }
+
   Future<void> _showJoinRequests() async {
     try {
       final requests = await _api.groupJoinRequests(widget.session.token, widget.conversationId);
@@ -722,6 +799,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         onPressed: _toggleGroupAudio,
         icon: Icon(_groupAudioEnabled ? Icons.mic : Icons.mic_off)),
       if (widget.isGroup) IconButton(tooltip: 'الاستطلاعات', onPressed: _showPolls, icon: const Icon(Icons.poll_outlined)),
+      if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'رابط الدعوة', onPressed: _manageInvite, icon: const Icon(Icons.link)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'طلبات الانضمام', onPressed: _showJoinRequests, icon: const Icon(Icons.person_add_alt)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'إنشاء استطلاع', onPressed: _createPoll, icon: const Icon(Icons.add_chart)),
       if (widget.isGroup) IconButton(tooltip: 'الرسائل المثبتة', onPressed: _showPins, icon: const Icon(Icons.push_pin_outlined)),
