@@ -318,16 +318,31 @@ app.post('/api/invites/:code/join', authenticate, asyncRoute(async (req, res) =>
     where: { conversationId_userId: { conversationId, userId: req.auth!.userId } }
   });
   if (existing?.leftAt === null) return res.status(409).json({ error: 'ALREADY_MEMBER' });
+  if (!invite.conversation.isPublic) {
+    const previousRequest = await prisma.groupJoinRequest.findUnique({
+      where: { conversationId_userId: { conversationId, userId: req.auth!.userId } }
+    });
+    if (previousRequest?.status === 'PENDING') return res.status(409).json({ error: 'JOIN_REQUEST_PENDING' });
+    const request = await prisma.groupJoinRequest.upsert({
+      where: { conversationId_userId: { conversationId, userId: req.auth!.userId } },
+      create: { conversationId, userId: req.auth!.userId },
+      update: { status: 'PENDING', createdAt: new Date() },
+      select: { id: true, status: true }
+    });
+    return res.status(202).json({ success: true, requestPending: true, requestId: request.id,
+      conversationId, groupTitle: invite.conversation.title });
+  }
   if (existing) {
     await prisma.conversationMember.update({
       where: { id: existing.id },
-      data: { joinedAt: new Date(), leftAt: null, role: 'MEMBER', isMuted: false, canPin: false }
+      data: { joinedAt: new Date(), leftAt: null, role: 'MEMBER', isMuted: false, canPin: false, canPttDirectly: false }
     });
   } else {
     await prisma.conversationMember.create({
       data: { conversationId, userId: req.auth!.userId, role: 'MEMBER' }
     });
   }
+  await recordGroupJoin(conversationId, req.auth!.userId);
   return res.json({ success: true, conversationId, groupTitle: invite.conversation.title });
 }));
 
@@ -359,13 +374,14 @@ app.post('/api/groups/:id/join', authenticate, asyncRoute(async (req, res) => {
   if (previous) {
     await prisma.conversationMember.update({
       where: { id: previous.id },
-      data: { joinedAt: new Date(), leftAt: null, role: 'MEMBER', isMuted: false, canPin: false }
+      data: { joinedAt: new Date(), leftAt: null, role: 'MEMBER', isMuted: false, canPin: false, canPttDirectly: false }
     });
   } else {
     await prisma.conversationMember.create({
       data: { conversationId, userId: req.auth!.userId, role: 'MEMBER' }
     });
   }
+  await recordGroupJoin(conversationId, req.auth!.userId);
   return res.json({ success: true, conversationId });
 }));
 
@@ -462,6 +478,7 @@ app.post('/api/conversations/:id/members', authenticate, asyncRoute(async (req, 
   } else {
     await prisma.conversationMember.create({ data: { conversationId, userId: target.id, role: 'MEMBER' } });
   }
+  await recordGroupJoin(conversationId, target.id);
   return res.json({ success: true });
 }));
 
@@ -523,6 +540,7 @@ app.post('/api/conversations/:id/leave', authenticate, asyncRoute(async (req, re
   const membership = await activeMembership(conversationId, req.auth!.userId);
   if (!membership) return res.status(404).json({ error: 'NOT_A_MEMBER' });
   if (membership.role === 'OWNER') return res.status(400).json({ error: 'OWNER_CANNOT_LEAVE' });
+  await recordGroupLeave(conversationId, req.auth!.userId);
   await prisma.conversationMember.update({
     where: { id: membership.id },
     data: { leftAt: new Date() }
@@ -540,6 +558,67 @@ async function groupMembership(conversationId: string, userId: string) {
   if (!membership) return { error: 'NOT_A_MEMBER' as const };
   return { conversation, membership };
 }
+
+
+
+async function recordGroupJoin(conversationId: string, userId: string) {
+  const [group, user] = await Promise.all([
+    prisma.conversation.findUnique({ where: { id: conversationId },
+      select: { title: true, createdById: true, memberEventsEnabled: true, welcomeEnabled: true, welcomeText: true } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } })
+  ]);
+  if (!group || !user) return;
+  if (group.memberEventsEnabled) {
+    await prisma.message.create({
+      data: { conversationId, senderId: userId, type: 'SYSTEM',
+        content: `${user.displayName} انضم إلى المجموعة.` }
+    });
+  }
+  if (group.welcomeEnabled && group.welcomeText.trim()) {
+    await prisma.message.create({
+      data: { conversationId, senderId: group.createdById, type: 'SYSTEM',
+        content: group.welcomeText.replaceAll('{name}', user.displayName).slice(0, 500) }
+    });
+  }
+}
+
+async function recordGroupLeave(conversationId: string, userId: string) {
+  const [group, user] = await Promise.all([
+    prisma.conversation.findUnique({ where: { id: conversationId }, select: { type: true, memberEventsEnabled: true } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } })
+  ]);
+  if (group?.type === 'GROUP' && group.memberEventsEnabled && user) {
+    await prisma.message.create({
+      data: { conversationId, senderId: userId, type: 'SYSTEM',
+        content: `${user.displayName} غادر المجموعة.` }
+    });
+  }
+}
+
+app.get('/api/conversations/:id/group-settings', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  const group = await prisma.conversation.findUnique({ where: { id: conversationId },
+    select: { memberEventsEnabled: true, welcomeEnabled: true, welcomeText: true } });
+  return res.json(group);
+}));
+
+app.patch('/api/conversations/:id/group-settings', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const parsed = z.object({
+    memberEventsEnabled: z.boolean().optional(),
+    welcomeEnabled: z.boolean().optional(),
+    welcomeText: z.string().trim().min(1).max(500).optional()
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const group = await prisma.conversation.update({ where: { id: conversationId }, data: parsed.data,
+    select: { memberEventsEnabled: true, welcomeEnabled: true, welcomeText: true } });
+  return res.json(group);
+}));
 
 
 function pttError(res: Response, error: string) {
