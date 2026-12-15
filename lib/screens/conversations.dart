@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:record/record.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
@@ -188,6 +189,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
         IconButton(tooltip: 'ملفي الشخصي والأمان', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileSettingsScreen(session: widget.session, onAccountDeleted: widget.onLogout))), icon: const Icon(Icons.account_circle_outlined)),
         IconButton(tooltip: 'الدعم الفني', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SupportCenterScreen(session: widget.session))), icon: const Icon(Icons.support_agent)),
         IconButton(tooltip: 'الإعلانات', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AnnouncementsScreen(session: widget.session))), icon: const Icon(Icons.campaign_outlined)),
+        IconButton(tooltip: 'حول التطبيق والخصوصية', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutAppScreen())), icon: const Icon(Icons.info_outline)),
         IconButton(tooltip: 'محادثة خاصة', onPressed: _newPrivate, icon: const Icon(Icons.person_add_alt_1)),
         IconButton(tooltip: 'الانضمام برمز دعوة', onPressed: _joinByInviteCode, icon: const Icon(Icons.vpn_key_outlined)),
         IconButton(tooltip: 'المجموعات العامة', onPressed: _browsePublicGroups, icon: const Icon(Icons.public)),
@@ -1620,6 +1622,66 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 }
 
+
+class AboutAppScreen extends StatefulWidget {
+  const AboutAppScreen({super.key});
+  @override
+  State<AboutAppScreen> createState() => _AboutAppScreenState();
+}
+
+class _AboutAppScreenState extends State<AboutAppScreen> {
+  String _version = '...';
+
+  @override
+  void initState() {
+    super.initState();
+    PackageInfo.fromPlatform().then((info) {
+      if (mounted) setState(() => _version = '${info.version} (${info.buildNumber})');
+    });
+  }
+
+  void _showDocument(String title, String content) {
+    showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: SingleChildScrollView(child: Text(content)),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق'))],
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('حول استراحتي')),
+    body: ListView(padding: const EdgeInsets.all(16), children: [
+      const SizedBox(height: 20),
+      const CircleAvatar(radius: 42, child: Icon(Icons.forum_outlined, size: 42)),
+      const SizedBox(height: 12),
+      Text('استراحتي', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineMedium),
+      Text('تواصل ومحادثات جماعية', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
+      const SizedBox(height: 8),
+      Text('الإصدار $_version', textAlign: TextAlign.center),
+      const SizedBox(height: 24),
+      Card(child: ListTile(
+        leading: const Icon(Icons.privacy_tip_outlined),
+        title: const Text('سياسة الخصوصية'),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => _showDocument('سياسة الخصوصية',
+          'يجمع التطبيق بيانات الحساب الأساسية مثل المعرف واسم العرض والملف الشخصي، ويخزن الرسائل والمرفقات وبيانات المجموعات على خادم التطبيق لتقديم خدمات التواصل.\n\nتُستخدم بيانات الحساب لتشغيل الخدمة وإدارة المحادثات والحماية من الإساءة. قد يراجع مدير التطبيق البلاغات وطلبات الدعم وسجلات الإشراف.\n\nتخضع مدة الاحتفاظ بالرسائل لإعدادات مدير التطبيق، مع مراعاة الرسائل المثبتة والمستثناة. تُحفظ النسخ الاحتياطية في مساحة الخادم المخصصة لها.\n\nلا تشارك كلمة المرور أو إجابة سؤال الأمان مع أي شخص. يمكنك تغيير بيانات الأمان من إعدادات الحساب.'),
+      )),
+      Card(child: ListTile(
+        leading: const Icon(Icons.gavel_outlined),
+        title: const Text('شروط الاستخدام'),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => _showDocument('شروط الاستخدام',
+          'استخدم استراحتي للتواصل المشروع والمحترم. يُمنع إرسال التهديدات أو المضايقات أو المحتوى غير القانوني أو انتحال شخصية الآخرين أو إساءة استخدام المجموعات.\n\nيمكن للأعضاء الإبلاغ عن السلوك المخالف، ويحق لإدارة التطبيق مراجعة البلاغات واتخاذ إجراءات مثل التحذير أو تقييد الكتابة أو تعطيل الحساب.\n\nلا تحاول الوصول إلى حسابات الآخرين أو تجاوز صلاحيات المجموعات. قد تتغير الميزات والسياسات مع تحديث التطبيق.'),
+      )),
+      Card(child: const ListTile(
+        leading: Icon(Icons.copyright_outlined),
+        title: Text('حقوق التطبيق'),
+        subtitle: Text('استراحتي — جميع الحقوق محفوظة.'),
+      )),
+    ]),
+  );
+}
 
 class AnnouncementsScreen extends StatefulWidget {
   const AnnouncementsScreen({super.key, required this.session});
