@@ -104,7 +104,87 @@ io.on('connection', (socket) => {
     const room = `conversation:${conversationId}`;
     if (socket.rooms.has(room)) socket.to(room).emit('typing:update', { conversationId, userId, typing: false });
   });
+  socket.on('rtc:join', async (raw: unknown, acknowledge?: (result: unknown) => void) => {
+    const parsed = z.object({
+      conversationId: z.string().min(1).max(128),
+      mode: z.enum(['PTT', 'CALL_AUDIO', 'CALL_VIDEO']),
+      speaking: z.boolean().optional()
+    }).safeParse(raw);
+    if (!parsed.success) { acknowledge?.({ success: false, error: 'INVALID_RTC_SESSION' }); return; }
+    const { conversationId, mode } = parsed.data;
+    try {
+      const membership = await activeMembership(conversationId, userId);
+      if (!membership) { acknowledge?.({ success: false, error: 'NOT_A_MEMBER' }); return; }
+      const conversation = await prisma.conversation.findUnique({
+        where: { id: conversationId }, select: { type: true, isActive: true }
+      });
+      if (!conversation?.isActive) { acknowledge?.({ success: false, error: 'CONVERSATION_UNAVAILABLE' }); return; }
+      if (mode === 'PTT') {
+        if (conversation.type !== 'GROUP') { acknowledge?.({ success: false, error: 'GROUP_ONLY' }); return; }
+        const ptt = await getPttState(conversationId);
+        if (!ptt.enabled) { acknowledge?.({ success: false, error: 'PTT_DISABLED' }); return; }
+        if (parsed.data.speaking === true) {
+          const member = await prisma.conversationMember.findUnique({
+            where: { conversationId_userId: { conversationId, userId } },
+            select: { pttMuted: true, pttBlockedUntil: true }
+          });
+          const grant = await prisma.pttRequest.findFirst({
+            where: { conversationId, userId, status: 'GRANTED', expiresAt: { gt: new Date() } },
+            select: { id: true }
+          });
+          if (member?.pttMuted || (member?.pttBlockedUntil && member.pttBlockedUntil > new Date()) || !grant) {
+            acknowledge?.({ success: false, error: 'PTT_PERMISSION_REQUIRED' }); return;
+          }
+        }
+      } else if (conversation.type !== 'PRIVATE') {
+        acknowledge?.({ success: false, error: 'PRIVATE_CALLS_ONLY' }); return;
+      }
+      const room = `rtc:${mode}:${conversationId}`;
+      const peers = [...(io.sockets.adapter.rooms.get(room) ?? [])]
+        .map(id => io.sockets.sockets.get(id))
+        .filter((peer): peer is NonNullable<typeof peer> => !!peer && peer.data.userId !== userId)
+        .map(peer => ({ userId: peer.data.userId, speaking: peer.data.rtcSpeaking === true }));
+      socket.data.rtcRoom = room;
+      socket.data.rtcMode = mode;
+      socket.data.rtcConversationId = conversationId;
+      socket.data.rtcSpeaking = parsed.data.speaking === true;
+      await socket.join(room);
+      socket.to(room).emit('rtc:peer-joined', { userId, speaking: socket.data.rtcSpeaking });
+      acknowledge?.({ success: true, peers });
+    } catch {
+      acknowledge?.({ success: false, error: 'RTC_JOIN_FAILED' });
+    }
+  });
+  socket.on('rtc:signal', async (raw: unknown) => {
+    const parsed = z.object({
+      toUserId: z.string().min(1),
+      signalType: z.enum(['OFFER', 'ANSWER', 'ICE']),
+      data: z.record(z.string(), z.unknown())
+    }).safeParse(raw);
+    const room = socket.data.rtcRoom as string | undefined;
+    if (!parsed.success || !room || !socket.rooms.has(room)) return;
+    const targetSockets = [...(io.sockets.adapter.rooms.get(room) ?? [])]
+      .map(id => io.sockets.sockets.get(id))
+      .filter(peer => peer?.data.userId === parsed.data.toUserId);
+    for (const target of targetSockets) {
+      target?.emit('rtc:signal', {
+        fromUserId: userId, signalType: parsed.data.signalType, data: parsed.data.data
+      });
+    }
+  });
+  socket.on('rtc:leave', async () => {
+    const room = socket.data.rtcRoom as string | undefined;
+    if (!room || !socket.rooms.has(room)) return;
+    await socket.leave(room);
+    socket.to(room).emit('rtc:peer-left', { userId });
+    socket.data.rtcRoom = undefined;
+    socket.data.rtcMode = undefined;
+    socket.data.rtcConversationId = undefined;
+    socket.data.rtcSpeaking = false;
+  });
   socket.on('disconnecting', () => {
+    const rtcRoom = socket.data.rtcRoom as string | undefined;
+    if (rtcRoom && socket.rooms.has(rtcRoom)) socket.to(rtcRoom).emit('rtc:peer-left', { userId });
     for (const room of socket.rooms) {
       if (!room.startsWith('conversation:')) continue;
       const anotherConnection = [...io.sockets.sockets.values()].some(other =>
