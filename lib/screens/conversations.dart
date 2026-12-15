@@ -445,7 +445,7 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
           }
           if (canManage) options.add(const PopupMenuItem(value: 'remove', child: Text('إزالة من المجموعة')));
           return ListTile(
-            leading: CircleAvatar(child: Text((member['displayName'] as String? ?? '?').characters.first)),
+            leading: CircleAvatar(child: Text(((member['displayName'] as String?)?.isNotEmpty == true ? (member['displayName'] as String).substring(0, 1) : '?'))),
             title: Text(member['displayName'] as String? ?? 'عضو'),
             subtitle: Text(role == 'OWNER' ? 'مدير المجموعة' : role == 'MODERATOR'
               ? (member['canPin'] == true ? 'مشرف • يستطيع تثبيت الرسائل' : 'مشرف') : 'عضو'),
