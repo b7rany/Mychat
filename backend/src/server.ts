@@ -144,6 +144,7 @@ app.use(helmet());
 app.use(cors({ origin: process.env.CORS_ORIGIN?.split(',') ?? '*' }));
 app.use(express.json({ limit: '32kb' }));
 app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false }));
+const recoveryRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'RECOVERY_RATE_LIMITED' } });
 
 type TokenPayload = { userId: string; role: 'MEMBER' | 'ADMIN' };
 type AuthRequest = Request & { auth?: TokenPayload };
@@ -490,7 +491,7 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
   return res.status(201).json({ user });
 }));
 
-app.post('/api/auth/recovery-question', asyncRoute(async (req, res) => {
+app.post('/api/auth/recovery-question', recoveryRateLimit, asyncRoute(async (req, res) => {
   const parsed = z.object({ publicId: z.string().regex(/^\d{3}$/) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
   const user = await prisma.user.findUnique({
@@ -501,7 +502,7 @@ app.post('/api/auth/recovery-question', asyncRoute(async (req, res) => {
   return res.json({ securityQuestion: user.securityQuestion });
 }));
 
-app.post('/api/auth/recover', asyncRoute(async (req, res) => {
+app.post('/api/auth/recover', recoveryRateLimit, asyncRoute(async (req, res) => {
   const parsed = z.object({
     publicId: z.string().regex(/^\d{3}$/),
     securityAnswer: z.string().trim().min(2).max(200),
