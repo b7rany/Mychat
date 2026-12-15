@@ -174,11 +174,11 @@ io.use((socket, next) => {
   let payload: TokenPayload;
   try { payload = jwt.verify(token, jwtSecret!) as TokenPayload; }
   catch { return next(new Error('INVALID_TOKEN')); }
-  void prisma.user.findUnique({ where: { id: payload.userId }, select: { isActive: true } })
+  void prisma.user.findUnique({ where: { id: payload.userId }, select: { isActive: true, role: true } })
     .then(user => {
       if (!user?.isActive) return next(new Error('ACCOUNT_DISABLED'));
       socket.data.userId = payload.userId;
-      socket.data.role = payload.role;
+      socket.data.role = user.role;
       next();
     })
     .catch(() => next(new Error('AUTH_FAILED')));
@@ -365,10 +365,13 @@ io.on('connection', (socket) => {
             acknowledge?.({ success: false, error: 'SCREEN_SHARING_DISABLED' }); return;
           }
           if (parsed.data.speaking === true) {
-            if (broadcast.screenSharerId && broadcast.screenSharerId !== userId) {
+            const claim = await prisma.liveBroadcast.updateMany({
+              where: { id: broadcast.id, isActive: true, OR: [{ screenSharerId: null }, { screenSharerId: userId }] },
+              data: { screenSharerId: userId }
+            });
+            if (!claim.count) {
               acknowledge?.({ success: false, error: 'SCREEN_ALREADY_SHARED' }); return;
             }
-            await prisma.liveBroadcast.update({ where: { id: broadcast.id }, data: { screenSharerId: userId } });
             io.to(`conversation:${conversationId}`).emit('broadcast:screen-sharer', { userId });
           }
         }
@@ -550,10 +553,10 @@ function authenticate(req: AuthRequest, res: Response, next: NextFunction) {
   let payload: TokenPayload;
   try { payload = jwt.verify(token, jwtSecret!) as TokenPayload; }
   catch { return res.status(401).json({ error: 'INVALID_TOKEN' }); }
-  void prisma.user.findUnique({ where: { id: payload.userId }, select: { isActive: true } })
+  void prisma.user.findUnique({ where: { id: payload.userId }, select: { isActive: true, role: true } })
     .then(user => {
       if (!user?.isActive) return res.status(403).json({ error: 'ACCOUNT_DISABLED' });
-      req.auth = payload;
+      req.auth = { userId: payload.userId, role: user.role as TokenPayload['role'] };
       next();
     })
     .catch(next);
@@ -726,7 +729,7 @@ app.post('/api/me/delete', authenticate, asyncRoute(async (req, res) => {
   const [sentMessages, createdPolls, ownedGroups] = await Promise.all([
     prisma.message.count({ where: { senderId: user.id } }),
     prisma.poll.count({ where: { createdById: user.id } }),
-    prisma.conversation.count({ where: { createdById: user.id, type: 'GROUP', isActive: true } })
+    prisma.conversation.count({ where: { createdById: user.id, type: 'GROUP' } })
   ]);
   // Keep historical messages, polls and group ownership intact until the product's
   // account-deletion data-retention policy is explicitly defined.
@@ -785,7 +788,10 @@ async function privateConversationBlocked(conversationId: string, userId: string
 
 async function activeMembership(conversationId: string, userId: string) {
   return prisma.conversationMember.findFirst({
-    where: { conversationId, userId, leftAt: null },
+    where: {
+      conversationId, userId, leftAt: null,
+      conversation: { is: { isActive: true } }
+    },
     select: { id: true, role: true, joinedAt: true, isMuted: true, canPin: true }
   });
 }
@@ -967,7 +973,11 @@ app.post('/api/invites/:code/join', authenticate, asyncRoute(async (req, res) =>
   if (existing) {
     await prisma.conversationMember.update({
       where: { id: existing.id },
-      data: { joinedAt: new Date(), leftAt: null, role: 'MEMBER', isMuted: false, canPin: false, canPttDirectly: false }
+      data: {
+        joinedAt: new Date(), leftAt: null, role: 'MEMBER',
+        isMuted: false, canPin: false, canPttDirectly: false,
+        pttMuted: false, pttBlockedUntil: null
+      }
     });
   } else {
     await prisma.conversationMember.create({
@@ -1006,7 +1016,11 @@ app.post('/api/groups/:id/join', authenticate, asyncRoute(async (req, res) => {
   if (previous) {
     await prisma.conversationMember.update({
       where: { id: previous.id },
-      data: { joinedAt: new Date(), leftAt: null, role: 'MEMBER', isMuted: false, canPin: false, canPttDirectly: false }
+      data: {
+        joinedAt: new Date(), leftAt: null, role: 'MEMBER',
+        isMuted: false, canPin: false, canPttDirectly: false,
+        pttMuted: false, pttBlockedUntil: null
+      }
     });
   } else {
     await prisma.conversationMember.create({
@@ -1079,7 +1093,11 @@ app.patch('/api/conversations/:id/join-requests/:requestId', authenticate, async
   if (existing) {
     await prisma.conversationMember.update({
       where: { id: existing.id },
-      data: { joinedAt: new Date(), leftAt: null, role: 'MEMBER', isMuted: false, canPin: false }
+      data: {
+        joinedAt: new Date(), leftAt: null, role: 'MEMBER',
+        isMuted: false, canPin: false, canPttDirectly: false,
+        pttMuted: false, pttBlockedUntil: null
+      }
     });
   } else {
     await prisma.conversationMember.create({ data: { conversationId, userId: request.userId, role: 'MEMBER' } });
@@ -1106,7 +1124,11 @@ app.post('/api/conversations/:id/members', authenticate, asyncRoute(async (req, 
   if (previous) {
     await prisma.conversationMember.update({
       where: { id: previous.id },
-      data: { joinedAt: new Date(), leftAt: null, role: 'MEMBER' }
+      data: {
+        joinedAt: new Date(), leftAt: null, role: 'MEMBER',
+        isMuted: false, canPin: false, canPttDirectly: false,
+        pttMuted: false, pttBlockedUntil: null
+      }
     });
   } else {
     await prisma.conversationMember.create({ data: { conversationId, userId: target.id, role: 'MEMBER' } });
@@ -1199,6 +1221,40 @@ app.post('/api/conversations/:id/messages', authenticate, asyncRoute(async (req,
   return res.status(201).json({ message });
 }));
 
+app.delete('/api/conversations/:id/messages/:messageId', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const messageId = String(req.params.messageId);
+  if (req.auth?.role !== 'ADMIN') {
+    const access = await groupMembership(conversationId, req.auth!.userId);
+    if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+    if (!['OWNER', 'MODERATOR'].includes(access.membership.role)) {
+      return res.status(403).json({ error: 'MESSAGE_MODERATION_REQUIRED' });
+    }
+  }
+  const message = await prisma.message.findFirst({
+    where: { id: messageId, conversationId, deletedAt: null },
+    select: { id: true, mediaPath: true }
+  });
+  if (!message) return res.status(404).json({ error: 'MESSAGE_NOT_FOUND' });
+  const deletedAt = new Date();
+  await prisma.$transaction(async tx => {
+    await tx.message.update({
+      where: { id: messageId },
+      data: { deletedAt, content: '', mediaPath: null, mediaName: null, mediaMimeType: null, mediaSize: null, isAnnouncement: false }
+    });
+    await tx.pinnedMessage.deleteMany({ where: { conversationId, messageId } });
+    await tx.messageMention.deleteMany({ where: { messageId } });
+  });
+  if (message.mediaPath) {
+    const fs = await import('node:fs/promises');
+    await fs.unlink(path.join(mediaDir, path.basename(message.mediaPath))).catch(() => undefined);
+  }
+  io.to(`conversation:${conversationId}`).emit('message:deleted', {
+    conversationId, messageId, deletedAt: deletedAt.toISOString()
+  });
+  return res.json({ success: true, deletedAt });
+}));
+
 app.get('/api/notifications/mentions', authenticate, asyncRoute(async (req, res) => {
   const mentions = await prisma.messageMention.findMany({
     where: { mentionedUserId: req.auth!.userId },
@@ -1254,14 +1310,16 @@ app.post('/api/conversations/:id/read', authenticate, asyncRoute(async (req, res
 
 app.post('/api/conversations/:id/leave', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
-  const membership = await activeMembership(conversationId, req.auth!.userId);
+  const conversation = await prisma.conversation.findUnique({ where: { id: conversationId }, select: { type: true } });
+  if (conversation?.type !== 'GROUP') return res.status(404).json({ error: 'GROUP_NOT_FOUND' });
+  const membership = await prisma.conversationMember.findFirst({
+    where: { conversationId, userId: req.auth!.userId, leftAt: null },
+    select: { id: true, role: true }
+  });
   if (!membership) return res.status(404).json({ error: 'NOT_A_MEMBER' });
   if (membership.role === 'OWNER') return res.status(400).json({ error: 'OWNER_CANNOT_LEAVE' });
   await recordGroupLeave(conversationId, req.auth!.userId);
-  await prisma.conversationMember.update({
-    where: { id: membership.id },
-    data: { leftAt: new Date() }
-  });
+  await prisma.conversationMember.update({ where: { id: membership.id }, data: { leftAt: new Date() } });
   await evictUserFromConversation(conversationId, req.auth!.userId);
   return res.json({ success: true });
 }));
@@ -1958,7 +2016,11 @@ app.patch('/api/conversations/:id/audio-settings', authenticate, asyncRoute(asyn
 
 app.get('/api/announcements', authenticate, asyncRoute(async (req, res) => {
   const memberships = await prisma.conversationMember.findMany({
-    where: { userId: req.auth!.userId, leftAt: null }, select: { conversationId: true }
+    where: {
+      userId: req.auth!.userId, leftAt: null,
+      conversation: { is: { type: 'GROUP', isActive: true } }
+    },
+    select: { conversationId: true }
   });
   const groupIds = memberships.map(item => item.conversationId);
   const announcements = await prisma.announcement.findMany({
@@ -1985,8 +2047,10 @@ app.post('/api/admin/announcements', authenticate, asyncRoute(async (req, res) =
     return res.status(400).json({ error: 'INVALID_INPUT' });
   }
   if (parsed.data.audience === 'GROUP') {
-    const group = await prisma.conversation.findUnique({ where: { id: parsed.data.conversationId! }, select: { type: true } });
-    if (group?.type !== 'GROUP') return res.status(404).json({ error: 'GROUP_NOT_FOUND' });
+    const group = await prisma.conversation.findFirst({
+      where: { id: parsed.data.conversationId!, type: 'GROUP', isActive: true }, select: { id: true }
+    });
+    if (!group) return res.status(404).json({ error: 'GROUP_NOT_FOUND' });
   }
   const announcement = await prisma.announcement.create({
     data: { ...parsed.data, createdById: req.auth.userId },
@@ -2814,21 +2878,33 @@ app.patch('/api/admin/groups/:id', authenticate, asyncRoute(async (req, res) => 
   }).refine(value => Object.keys(value).length > 0).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
   const id = String(req.params.id);
-  const existingGroup = await prisma.conversation.findFirst({ where: { id, type: 'GROUP' }, select: { id: true } });
+  const existingGroup = await prisma.conversation.findFirst({ where: { id, type: 'GROUP' }, select: { id: true, isActive: true } });
   if (!existingGroup) return res.status(404).json({ error: 'GROUP_NOT_FOUND' });
   const group = await prisma.conversation.update({
     where: { id }, data: parsed.data,
     select: { id: true, title: true, description: true, isPublic: true, isActive: true }
   });
+  if (existingGroup.isActive && parsed.data.isActive === false) {
+    io.to(`conversation:${id}`).emit('group:deactivated', { conversationId: id });
+    const members = await prisma.conversationMember.findMany({ where: { conversationId: id, leftAt: null }, select: { userId: true } });
+    for (const member of members) await evictUserFromConversation(id, member.userId);
+  }
   return res.json({ group });
 }));
 
 app.delete('/api/admin/groups/:id', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
-  const result = await prisma.conversation.deleteMany({ where: { id: String(req.params.id), type: 'GROUP' } });
-  if (!result.count) return res.status(404).json({ error: 'GROUP_NOT_FOUND' });
+  const id = String(req.params.id);
+  const group = await prisma.conversation.findFirst({ where: { id, type: 'GROUP' }, select: { id: true } });
+  if (!group) return res.status(404).json({ error: 'GROUP_NOT_FOUND' });
+  const members = await prisma.conversationMember.findMany({ where: { conversationId: id, leftAt: null }, select: { userId: true } });
+  for (const member of members) await evictUserFromConversation(id, member.userId);
+  await prisma.conversation.delete({ where: { id } });
   return res.json({ success: true });
 }));
+
+type ServerErrorLogEntry = { at: string; method: string; path: string; type: string };
+const recentServerErrors: ServerErrorLogEntry[] = [];
 
 app.get('/api/admin/health', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
@@ -2842,8 +2918,21 @@ app.get('/api/admin/health', authenticate, asyncRoute(async (req, res) => {
     const stats = statfsSync(backupDir);
     disk = { totalBytes: stats.blocks * stats.bsize, freeBytes: stats.bavail * stats.bsize };
   } catch { disk = null; }
+  const alerts: string[] = [];
+  if (database !== 'ok') alerts.push('تعذر الاتصال بقاعدة البيانات.');
+  if (disk && disk.totalBytes > 0 && disk.freeBytes / disk.totalBytes < 0.1) {
+    alerts.push('المساحة الحرة على قرص النسخ الاحتياطي أقل من 10%.');
+  }
+  const memoryLimitBytes = Number(process.env.ALERT_MEMORY_LIMIT_MB ?? 1536) * 1024 * 1024;
+  if (Number.isFinite(memoryLimitBytes) && memoryLimitBytes > 0 && memory.rss > memoryLimitBytes) {
+    alerts.push('استهلاك ذاكرة الخادم تجاوز الحد المحدد.');
+  }
+  const cpuLoad = os.loadavg()[0];
+  if (cpuLoad > os.cpus().length * 1.5) alerts.push('حمل المعالج مرتفع مقارنة بعدد الأنوية.');
   return res.json({
-    status: database === 'ok' ? 'ok' : 'degraded',
+    status: alerts.length === 0 ? 'ok' : 'degraded',
+    alerts,
+    recentErrors: recentServerErrors.slice(0, 20),
     database,
     databaseResponseMs: Date.now() - dbStarted,
     uptimeSeconds: Math.floor(process.uptime()),
@@ -2859,36 +2948,56 @@ app.get('/api/admin/health', authenticate, asyncRoute(async (req, res) => {
 
 app.get('/api/admin/overview', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const onlineUserIds = new Set([...io.sockets.sockets.values()].map(client => client.data.userId)
+    .filter((id): id is string => typeof id === 'string'));
+  const activeCallRooms = new Set([...io.sockets.sockets.values()]
+    .filter(client => client.data.rtcMode === 'CALL_AUDIO' || client.data.rtcMode === 'CALL_VIDEO')
+    .map(client => client.data.rtcRoom).filter((room): room is string => typeof room === 'string'));
   const now = new Date();
   const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const week = new Date(today.getTime() - 6 * 24 * 60 * 60 * 1000);
   const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-  const [users, activeUsers, groups, messages, activeBroadcasts, usersToday, usersThisWeek, usersThisMonth,
-    messagesToday, messagesThisWeek, messagesThisMonth] = await Promise.all([
-    prisma.user.count(),
-    prisma.user.count({ where: { isActive: true } }),
-    prisma.conversation.count({ where: { type: 'GROUP', isActive: true } }),
-    prisma.message.count(),
-    prisma.liveBroadcast.count({ where: { isActive: true } }),
+  const [users, activeUsers, groups, messages, broadcasts, activeBroadcasts,
+    usersToday, usersThisWeek, usersThisMonth, messagesToday, messagesThisWeek, messagesThisMonth,
+    groupsToday, groupsThisWeek, groupsThisMonth, broadcastsToday, broadcastsThisWeek, broadcastsThisMonth] = await Promise.all([
+    prisma.user.count(), prisma.user.count({ where: { isActive: true } }),
+    prisma.conversation.count({ where: { type: 'GROUP', isActive: true } }), prisma.message.count(),
+    prisma.liveBroadcast.count(), prisma.liveBroadcast.count({ where: { isActive: true } }),
     prisma.user.count({ where: { createdAt: { gte: today } } }),
     prisma.user.count({ where: { createdAt: { gte: week } } }),
     prisma.user.count({ where: { createdAt: { gte: month } } }),
     prisma.message.count({ where: { createdAt: { gte: today } } }),
     prisma.message.count({ where: { createdAt: { gte: week } } }),
-    prisma.message.count({ where: { createdAt: { gte: month } } })
+    prisma.message.count({ where: { createdAt: { gte: month } } }),
+    prisma.conversation.count({ where: { type: 'GROUP', createdAt: { gte: today } } }),
+    prisma.conversation.count({ where: { type: 'GROUP', createdAt: { gte: week } } }),
+    prisma.conversation.count({ where: { type: 'GROUP', createdAt: { gte: month } } }),
+    prisma.liveBroadcast.count({ where: { startedAt: { gte: today } } }),
+    prisma.liveBroadcast.count({ where: { startedAt: { gte: week } } }),
+    prisma.liveBroadcast.count({ where: { startedAt: { gte: month } } })
   ]);
-  return res.json({ users, activeUsers, groups, messages, activeBroadcasts,
+  const onlineUsers = Math.min(activeUsers, onlineUserIds.size);
+  return res.json({
+    users, activeUsers, onlineUsers, offlineUsers: Math.max(0, activeUsers - onlineUsers),
+    groups, messages, broadcasts, activeBroadcasts, activeCalls: activeCallRooms.size,
     periods: {
-      today: { newUsers: usersToday, messages: messagesToday },
-      last7Days: { newUsers: usersThisWeek, messages: messagesThisWeek },
-      thisMonth: { newUsers: usersThisMonth, messages: messagesThisMonth }
+      today: { newUsers: usersToday, messages: messagesToday, newGroups: groupsToday, broadcasts: broadcastsToday },
+      last7Days: { newUsers: usersThisWeek, messages: messagesThisWeek, newGroups: groupsThisWeek, broadcasts: broadcastsThisWeek },
+      thisMonth: { newUsers: usersThisMonth, messages: messagesThisMonth, newGroups: groupsThisMonth, broadcasts: broadcastsThisMonth }
     }
   });
 }));
 
-app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
-  // Keep internal error details in server logs only.
+app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
+  // Keep internal error details in server logs only; expose safe metadata to administrators.
   console.error(error);
+  recentServerErrors.unshift({
+    at: new Date().toISOString(),
+    method: req.method,
+    path: req.path,
+    type: error instanceof Error ? error.name : 'UnknownError'
+  });
+  if (recentServerErrors.length > 100) recentServerErrors.length = 100;
   return res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
 });
 

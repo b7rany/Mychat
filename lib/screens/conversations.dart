@@ -317,6 +317,8 @@ class ChatRoomScreen extends StatefulWidget {
 class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final _api = AuthService();
   final _realtime = ConversationRealtimeService();
+  bool get _canDeleteMessages => widget.session.isAdmin ||
+      (widget.isGroup && (widget.myRole == 'OWNER' || widget.myRole == 'MODERATOR'));
   final _text = TextEditingController();
   final _scroll = ScrollController();
   List<dynamic> _messages = [];
@@ -362,6 +364,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
         });
+      },
+      onMessageDeleted: (event) {
+        if (!mounted || event['conversationId'] != widget.conversationId) return;
+        _applyMessageDeletion(event['messageId'] as String?, event['deletedAt']);
       },
       onTyping: (event) {
         if (!mounted || event['userId'] == widget.session.userId) return;
@@ -1313,8 +1319,76 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       session: widget.session, conversationId: widget.conversationId, myRole: widget.myRole)));
   }
 
+  void _applyMessageDeletion(String? messageId, dynamic deletedAt) {
+    if (messageId == null) return;
+    setState(() {
+      _messages = _messages.map((raw) {
+        final item = Map<String, dynamic>.from(raw as Map);
+        if (item['id'] == messageId) {
+          item['deletedAt'] = deletedAt ?? DateTime.now().toIso8601String();
+          item['content'] = '';
+          item['mediaPath'] = null;
+          item['mediaName'] = null;
+          item['mediaMimeType'] = null;
+          item['mediaSize'] = null;
+          item['isAnnouncement'] = false;
+        }
+        return item;
+      }).toList();
+      _pins.removeWhere((raw) => (raw as Map)['messageId'] == messageId);
+    });
+  }
+
+  Future<void> _showMessageActions(Map<String, dynamic> message) async {
+    final pinned = _pins.any((raw) => (raw as Map<String, dynamic>)['messageId'] == message['id']);
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (widget.canPin)
+          ListTile(
+            leading: Icon(pinned ? Icons.push_pin_outlined : Icons.push_pin),
+            title: Text(pinned ? 'إلغاء تثبيت الرسالة' : 'تثبيت الرسالة'),
+            onTap: () { Navigator.pop(sheetContext); unawaited(_togglePin(message)); },
+          ),
+        if (_canDeleteMessages)
+          ListTile(
+            leading: const Icon(Icons.delete_outline, color: Colors.red),
+            title: const Text('حذف الرسالة', style: TextStyle(color: Colors.red)),
+            onTap: () { Navigator.pop(sheetContext); unawaited(_deleteModeratedMessage(message)); },
+          ),
+      ])),
+    );
+  }
+
+  Future<void> _deleteModeratedMessage(Map<String, dynamic> message) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف الرسالة'),
+        content: const Text('سيتم حذف محتوى الرسالة ومرفقها من المحادثة لدى جميع الأعضاء.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final result = await _api.deleteModeratedMessage(widget.session.token, widget.conversationId, message['id'] as String);
+      if (!mounted) return;
+      _applyMessageDeletion(message['id'] as String, result['deletedAt']);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حذف الرسالة لدى جميع الأعضاء.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _togglePin(Map<String, dynamic> message) async {
-    if (!widget.canPin) return;
+    if (!widget.canPin || message['deletedAt'] != null) return;
     final id = message['id'] as String;
     final alreadyPinned = _pins.any((pin) => (pin as Map<String, dynamic>)['messageId'] == id);
     try {
@@ -1589,8 +1663,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               final message = _messages[index] as Map<String, dynamic>;
               final sender = message['sender'] as Map<String, dynamic>? ?? {};
               final mine = sender['id'] == widget.session.userId;
+              final isDeleted = message['deletedAt'] != null;
               return GestureDetector(
-                onLongPress: widget.isGroup && widget.canPin ? () => _togglePin(message) : null,
+                onLongPress: !isDeleted && (widget.canPin || _canDeleteMessages)
+                    ? () => _showMessageActions(message) : null,
                 child: Align(
                 alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
                 child: Container(
@@ -1604,7 +1680,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     if (!mine) Text(sender['displayName'] as String? ?? 'عضو',
                       style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary)),
-                    if (message['type'] == 'IMAGE' && message['mediaPath'] != null)
+                    if (isDeleted)
+                      Text('تم حذف هذه الرسالة', style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontStyle: FontStyle.italic, color: Theme.of(context).colorScheme.onSurfaceVariant))
+                    else if (message['type'] == 'IMAGE' && message['mediaPath'] != null)
                       ClipRRect(
                         borderRadius: BorderRadius.circular(10),
                         child: _cachedMediaPath(message) != null && File(_cachedMediaPath(message)!).existsSync()
@@ -1631,7 +1709,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           ])),
                         ]),
                       ),
-                    if ((message['content'] as String? ?? '').isNotEmpty && message['type'] != 'FILE' && message['type'] != 'AUDIO')
+                    if (!isDeleted && (message['content'] as String? ?? '').isNotEmpty && message['type'] != 'FILE' && message['type'] != 'AUDIO')
                       Padding(padding: const EdgeInsets.only(top: 4), child: Text(message['content'] as String)),
                     if (mine && (message['reads'] as List<dynamic>? ?? []).isNotEmpty)
                       Text(
@@ -1642,7 +1720,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     Row(mainAxisSize: MainAxisSize.min, children: [
                       Text(_time(message['createdAt'] as String?),
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                      if (!mine) IconButton(
+                      if (!mine && !isDeleted) IconButton(
                         visualDensity: VisualDensity.compact,
                         constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                         padding: EdgeInsets.zero,

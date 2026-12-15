@@ -16,6 +16,9 @@ class ConversationRealtimeService {
     void Function(Map<String, dynamic>)? onIncomingCall,
     void Function(Map<String, dynamic>)? onBroadcastStarted,
     void Function(Map<String, dynamic>)? onBroadcastEnded,
+    void Function(Map<String, dynamic>)? onSupportMessage,
+    void Function(Map<String, dynamic>)? onReport,
+    void Function(Map<String, dynamic>)? onMessageDeleted,
   }) {
     dispose();
     _conversationId = conversationId;
@@ -32,6 +35,11 @@ class ConversationRealtimeService {
     socket.on('message:new', (dynamic raw) {
       if (raw is Map) onMessage(Map<String, dynamic>.from(raw));
     });
+    if (onMessageDeleted != null) {
+      socket.on('message:deleted', (dynamic raw) {
+        if (raw is Map) onMessageDeleted(Map<String, dynamic>.from(raw));
+      });
+    }
     socket.on('typing:update', (dynamic raw) {
       if (raw is Map) onTyping(Map<String, dynamic>.from(raw));
     });

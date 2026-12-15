@@ -570,6 +570,10 @@ class AuthService {
     await _authorizedDelete('/api/conversations/$conversationId/messages/$messageId/pin', token);
   }
 
+  Future<Map<String, dynamic>> deleteModeratedMessage(String token, String conversationId, String messageId) async {
+    return _authorizedDelete('/api/conversations/$conversationId/messages/$messageId', token);
+  }
+
   Future<Map<String, dynamic>> _authorizedDelete(String path, String token, {Map<String, dynamic>? body}) async {
     final response = await _client.delete(
       _uri(path),

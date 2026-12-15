@@ -1,6 +1,8 @@
 name: Validate Esterahti Backend
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
