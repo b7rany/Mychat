@@ -95,6 +95,20 @@ class AuthService {
         return 'كلمة المرور الحالية غير صحيحة.';
       case 'ADMIN_ONLY':
         return 'هذه الصفحة مخصصة لمدير التطبيق.';
+      case 'USER_NOT_FOUND':
+        return 'لم يتم العثور على العضو بهذا المعرف.';
+      case 'CANNOT_MESSAGE_SELF':
+        return 'لا يمكنك بدء محادثة مع حسابك نفسه.';
+      case 'NOT_A_MEMBER':
+        return 'لم تعد عضواً في هذه المحادثة.';
+      case 'GROUP_MODERATOR_ONLY':
+        return 'إضافة الأعضاء متاحة لمدير المجموعة والمشرفين فقط.';
+      case 'MEMBER_MUTED':
+        return 'تم تقييد إرسال الرسائل في هذه المجموعة.';
+      case 'OWNER_CANNOT_LEAVE':
+        return 'يجب تعيين مدير آخر للمجموعة قبل المغادرة.';
+      case 'ALREADY_MEMBER':
+        return 'هذا العضو موجود في المجموعة بالفعل.';
       case 'INVALID_INPUT':
         return 'تحقق من البيانات المدخلة.';
       default:
