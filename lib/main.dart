@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'screens/auth_flow.dart';
 import 'services/auth_service.dart';
@@ -18,6 +19,34 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
   ThemeMode _themeMode = ThemeMode.system;
   Locale _locale = const Locale('ar');
   AuthSession? _session;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPreferences();
+  }
+
+  Future<void> _loadPreferences() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      final theme = prefs.getString('app_theme_mode') ?? 'system';
+      _themeMode = theme == 'dark' ? ThemeMode.dark : theme == 'light' ? ThemeMode.light : ThemeMode.system;
+      _locale = Locale(prefs.getString('app_locale') ?? 'ar');
+    });
+  }
+
+  Future<void> _setTheme(ThemeMode mode) async {
+    setState(() => _themeMode = mode);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('app_theme_mode', mode == ThemeMode.dark ? 'dark' : mode == ThemeMode.light ? 'light' : 'system');
+  }
+
+  Future<void> _setLocale(Locale locale) async {
+    setState(() => _locale = locale);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('app_locale', locale.languageCode);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -87,19 +116,19 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
             const Text('المظهر'),
             Wrap(spacing: 8, children: [
               ChoiceChip(label: const Text('تلقائي'), selected: _themeMode == ThemeMode.system,
-                onSelected: (_) { setState(() => _themeMode = ThemeMode.system); Navigator.pop(sheetContext); }),
+                onSelected: (_) { _setTheme(ThemeMode.system); Navigator.pop(sheetContext); }),
               ChoiceChip(label: const Text('نهاري'), selected: _themeMode == ThemeMode.light,
-                onSelected: (_) { setState(() => _themeMode = ThemeMode.light); Navigator.pop(sheetContext); }),
+                onSelected: (_) { _setTheme(ThemeMode.light); Navigator.pop(sheetContext); }),
               ChoiceChip(label: const Text('ليلي'), selected: _themeMode == ThemeMode.dark,
-                onSelected: (_) { setState(() => _themeMode = ThemeMode.dark); Navigator.pop(sheetContext); }),
+                onSelected: (_) { _setTheme(ThemeMode.dark); Navigator.pop(sheetContext); }),
             ]),
             const SizedBox(height: 16),
             const Text('لغة الواجهة'),
             Wrap(spacing: 8, children: [
               ChoiceChip(label: const Text('العربية'), selected: _locale.languageCode == 'ar',
-                onSelected: (_) { setState(() => _locale = const Locale('ar')); Navigator.pop(sheetContext); }),
+                onSelected: (_) { _setLocale(const Locale('ar')); Navigator.pop(sheetContext); }),
               ChoiceChip(label: const Text('English'), selected: _locale.languageCode == 'en',
-                onSelected: (_) { setState(() => _locale = const Locale('en')); Navigator.pop(sheetContext); }),
+                onSelected: (_) { _setLocale(const Locale('en')); Navigator.pop(sheetContext); }),
             ]),
             if (_locale.languageCode == 'en')
               const Padding(
