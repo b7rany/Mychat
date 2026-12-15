@@ -26,6 +26,25 @@ class WelcomeScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _setCallFeature({bool? voice, bool? video}) async {
+    if (_savingCalls) return;
+    setState(() => _savingCalls = true);
+    try {
+      await _api.setAdminCallFeatures(widget.session.token,
+        voiceCallsEnabled: voice, videoCallsEnabled: video);
+      if (!mounted) return;
+      setState(() {
+        if (voice != null) _voiceCallsEnabled = voice;
+        if (video != null) _videoCallsEnabled = video;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث إعدادات المكالمات.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _savingCalls = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('استراحتي'), actions: [IconButton(onPressed: onSettingsTap, icon: const Icon(Icons.settings_outlined))]),
@@ -286,8 +305,11 @@ class _AdminDashboardState extends State<AdminDashboard> {
   String? _error;
   bool _audioEnabled = true;
   bool _pttEnabled = true;
+  bool _voiceCallsEnabled = true;
+  bool _videoCallsEnabled = true;
   bool _savingAudio = false;
   bool _savingPtt = false;
+  bool _savingCalls = false;
 
   @override
   void initState() { super.initState(); _load(); }
@@ -303,6 +325,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
         _data = results[0];
         _audioEnabled = results[1]['audioMessagesEnabled'] == true;
         _pttEnabled = results[1]['pttEnabled'] != false;
+        _voiceCallsEnabled = results[1]['voiceCallsEnabled'] != false;
+        _videoCallsEnabled = results[1]['videoCallsEnabled'] != false;
         _error = null;
       });
     } on ApiException catch (e) {
@@ -364,6 +388,20 @@ class _AdminDashboardState extends State<AdminDashboard> {
         padding: EdgeInsets.only(top: 12),
         child: Text('إيقاف الميزة هنا يمنع جميع الأعضاء والمجموعات من إرسال الرسائل الصوتية، حتى لو كانت مفعلة في إعدادات المجموعة.'),
       ),
+      Card(child: SwitchListTile(
+        secondary: const CircleAvatar(child: Icon(Icons.call)),
+        title: const Text('المكالمات الصوتية الخاصة'),
+        subtitle: Text(_voiceCallsEnabled ? 'متاحة بين الأعضاء.' : 'معطلة على مستوى التطبيق.'),
+        value: _voiceCallsEnabled,
+        onChanged: _savingCalls ? null : (value) => _setCallFeature(voice: value),
+      )),
+      Card(child: SwitchListTile(
+        secondary: const CircleAvatar(child: Icon(Icons.videocam)),
+        title: const Text('مكالمات الفيديو الخاصة'),
+        subtitle: Text(_videoCallsEnabled ? 'متاحة بين الأعضاء.' : 'معطلة على مستوى التطبيق.'),
+        value: _videoCallsEnabled,
+        onChanged: _savingCalls ? null : (value) => _setCallFeature(video: value),
+      )),
       Card(child: SwitchListTile(
         secondary: const CircleAvatar(child: Icon(Icons.record_voice_over)),
         title: const Text('اضغط وتحدث'),
