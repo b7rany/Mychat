@@ -1914,6 +1914,18 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
                 if (screenSharerId != null)
                   Padding(padding: const EdgeInsets.only(top: 8),
                     child: Text(screenSharerId == widget.session.userId ? 'أنت تشارك الشاشة الآن.' : 'هناك عضو يشارك شاشته الآن.')),
+                if (_isOwner && screenSharerId != null && screenSharerId != widget.session.userId)
+                  TextButton.icon(
+                    onPressed: () async {
+                      try {
+                        await _api.stopBroadcastScreenShare(widget.session.token, widget.conversationId);
+                        await _load();
+                      } on ApiException catch (e) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+                      }
+                    },
+                    icon: const Icon(Icons.stop_screen_share), label: const Text('إيقاف مشاركة العضو'),
+                  ),
                 if (_screenRenderer.srcObject != null)
                   SizedBox(height: 260, child: ClipRRect(
                     borderRadius: BorderRadius.circular(12),
