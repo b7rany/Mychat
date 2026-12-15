@@ -1000,14 +1000,17 @@ app.post('/api/conversations/:id/messages', authenticate, asyncRoute(async (req,
         data: mentionedUserIds.map(mentionedUserId => ({ messageId: message.id, mentionedUserId })),
         skipDuplicates: true
       });
-      io.to(`conversation:${conversationId}`).emit('mention:new', {
-        conversationId, messageId: message.id, senderId: req.auth!.userId,
-        senderName: message.sender.displayName, mentionedUserIds, content: message.content
-      });
+
     }
   }
   await prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
   io.to(`conversation:${conversationId}`).emit('message:new', message);
+  if (mentionedUserIds.length) {
+    io.to(`conversation:${conversationId}`).emit('mention:new', {
+      conversationId, messageId: message.id, senderId: req.auth!.userId,
+      senderName: message.sender.displayName, mentionedUserIds, content: message.content
+    });
+  }
   return res.status(201).json({ message });
 }));
 
