@@ -952,6 +952,20 @@ app.patch('/api/conversations/:id/broadcast/requests/:requestId', authenticate, 
   return res.json({ request });
 }));
 
+app.post('/api/conversations/:id/broadcast/stop-screen', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return pttError(res, access.error);
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const active = await prisma.liveBroadcast.findFirst({ where: { conversationId, isActive: true } });
+  if (!active || !active.screenSharerId) return res.status(404).json({ error: 'NO_ACTIVE_SCREEN_SHARE' });
+  const userId = active.screenSharerId;
+  await prisma.liveBroadcast.update({ where: { id: active.id }, data: { screenSharerId: null } });
+  io.to(`rtc:SCREEN:${conversationId}`).emit('screen:force-stop', { userId });
+  io.to(`conversation:${conversationId}`).emit('broadcast:screen-sharer', { userId: null });
+  return res.json({ success: true });
+}));
+
 app.post('/api/conversations/:id/broadcast/stop-speaker', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
