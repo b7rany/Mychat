@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
 
@@ -166,6 +168,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   List<dynamic> _polls = [];
   Timer? _timer;
   bool _sending = false;
+  bool _recording = false;
+  String? _recordingPath;
+  String? _previewPath;
+  String? _playingMessageId;
+  final AudioRecorder _recorder = AudioRecorder();
+  final AudioPlayer _audioPlayer = AudioPlayer();
   String? _error;
 
   @override
@@ -181,6 +189,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     _timer?.cancel();
     _text.dispose();
     _scroll.dispose();
+    _recorder.dispose();
+    _audioPlayer.dispose();
     super.dispose();
   }
 
@@ -424,6 +434,79 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
 
+  Future<void> _startVoiceRecording() async {
+    if (_sending || _recording) return;
+    try {
+      if (!await _recorder.hasPermission()) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('يرجى السماح للتطبيق باستخدام الميكروفون.')));
+        return;
+      }
+      final directory = await getTemporaryDirectory();
+      final path = directory.path + '/voice_' + DateTime.now().millisecondsSinceEpoch.toString() + '.m4a';
+      await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
+      if (mounted) setState(() { _recording = true; _recordingPath = path; _previewPath = null; });
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر بدء التسجيل الصوتي.')));
+    }
+  }
+
+  Future<void> _stopVoiceRecording() async {
+    try {
+      final path = await _recorder.stop();
+      if (mounted) setState(() { _recording = false; _previewPath = path ?? _recordingPath; });
+    } catch (_) { if (mounted) setState(() => _recording = false); }
+  }
+
+  Future<void> _discardVoiceRecording() async {
+    final path = _previewPath ?? _recordingPath;
+    if (_recording) await _recorder.stop();
+    if (path != null) { try { await File(path).delete(); } catch (_) {} }
+    if (mounted) setState(() { _recording = false; _recordingPath = null; _previewPath = null; });
+  }
+
+  Future<void> _previewVoiceRecording() async {
+    if (_previewPath == null) return;
+    try { await _audioPlayer.play(DeviceFileSource(_previewPath!)); }
+    catch (_) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر تشغيل التسجيل التجريبي.'))); }
+  }
+
+  Future<void> _sendVoiceRecording() async {
+    final path = _previewPath;
+    if (path == null || _sending) return;
+    setState(() => _sending = true);
+    try {
+      await _api.uploadAudio(widget.session.token, widget.conversationId, path);
+      await _load();
+      try { await File(path).delete(); } catch (_) {}
+      if (mounted) setState(() { _previewPath = null; _recordingPath = null; });
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally { if (mounted) setState(() => _sending = false); }
+  }
+
+  Future<void> _playVoiceMessage(Map<String, dynamic> message) async {
+    final filename = message['mediaPath'] as String?;
+    if (filename == null) return;
+    try {
+      if (_playingMessageId == message['id']) {
+        await _audioPlayer.stop();
+        if (mounted) setState(() => _playingMessageId = null);
+        return;
+      }
+      final bytes = await _api.downloadAttachment(widget.session.token, widget.conversationId, filename);
+      final directory = await getTemporaryDirectory();
+      final file = File(directory.path + '/' + message['id'].toString() + '.m4a');
+      await file.writeAsBytes(bytes, flush: true);
+      await _audioPlayer.play(DeviceFileSource(file.path));
+      if (mounted) setState(() => _playingMessageId = message['id'] as String);
+      _audioPlayer.onPlayerComplete.first.then((_) { if (mounted) setState(() => _playingMessageId = null); });
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر تشغيل الرسالة الصوتية.')));
+    }
+  }
+
   Future<void> _attach() async {
     try {
       final picked = await FilePicker.platform.pickFiles(type: FileType.any, allowMultiple: false);
@@ -519,6 +602,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             padding: EdgeInsets.all(12), child: Text('تعذر عرض الصورة')),
                         ),
                       )
+                    else if (message['type'] == 'AUDIO')
+                      InkWell(onTap: () => _playVoiceMessage(message), child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(_playingMessageId == message['id'] ? Icons.stop_circle_outlined : Icons.play_circle_fill, size: 34), const SizedBox(width: 8), const Text('رسالة صوتية')]))
                     else if (message['type'] == 'VIDEO' || message['type'] == 'FILE')
                       InkWell(
                         onTap: () => _openAttachment(message),
@@ -531,7 +616,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           ])),
                         ]),
                       ),
-                    if ((message['content'] as String? ?? '').isNotEmpty && message['type'] != 'FILE')
+                    if ((message['content'] as String? ?? '').isNotEmpty && message['type'] != 'FILE' && message['type'] != 'AUDIO')
                       Padding(padding: const EdgeInsets.only(top: 4), child: Text(message['content'] as String)),
                     if (mine && (message['reads'] as List<dynamic>? ?? []).isNotEmpty)
                       Text(
@@ -549,12 +634,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       SafeArea(top: false, child: Padding(
         padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
         child: Row(children: [
-          IconButton(onPressed: _sending ? null : _attach, tooltip: 'إرفاق صورة أو فيديو أو ملف', icon: const Icon(Icons.attach_file)),
-          Expanded(child: TextField(controller: _text, minLines: 1, maxLines: 4,
+          if (_previewPath != null) ...[
+            IconButton(onPressed: _previewVoiceRecording, tooltip: 'استماع قبل الإرسال', icon: const Icon(Icons.play_circle_outline)),
+            IconButton(onPressed: _sending ? null : _discardVoiceRecording, tooltip: 'حذف التسجيل', icon: const Icon(Icons.delete_outline)),
+            IconButton.filled(onPressed: _sending ? null : _sendVoiceRecording, tooltip: 'إرسال الرسالة الصوتية', icon: const Icon(Icons.send)),
+          ] else if (_recording)
+            IconButton.filled(onPressed: _stopVoiceRecording, tooltip: 'إيقاف التسجيل', icon: const Icon(Icons.stop_circle))
+          else
+            IconButton(onPressed: _sending ? null : _startVoiceRecording, tooltip: 'تسجيل رسالة صوتية', icon: const Icon(Icons.mic_none)),
+          IconButton(onPressed: _sending || _recording || _previewPath != null ? null : _attach, tooltip: 'إرفاق صورة أو فيديو أو ملف', icon: const Icon(Icons.attach_file)),
+          Expanded(child: TextField(enabled: !_recording && _previewPath == null, controller: _text, minLines: 1, maxLines: 4,
             textInputAction: TextInputAction.send, onSubmitted: (_) => _send(),
             decoration: const InputDecoration(hintText: 'اكتب رسالة...', border: OutlineInputBorder()))),
           const SizedBox(width: 8),
-          IconButton.filled(onPressed: _sending ? null : _send,
+          IconButton.filled(onPressed: _sending || _recording || _previewPath != null ? null : _send,
             icon: _sending ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.send)),
         ]),
       )),
