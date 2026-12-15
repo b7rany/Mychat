@@ -50,6 +50,11 @@ class ConversationRealtimeService {
         if (raw is Map) onSupportMessage(Map<String, dynamic>.from(raw));
       });
     }
+    if (onReport != null) {
+      socket.on('report:new', (dynamic raw) {
+        if (raw is Map) onReport(Map<String, dynamic>.from(raw));
+      });
+    }
     if (onPresence != null) {
       socket.on('presence:changed', (dynamic raw) {
         if (raw is Map) onPresence(Map<String, dynamic>.from(raw));
@@ -100,6 +105,7 @@ class AnnouncementRealtimeService {
     void Function(Map<String, dynamic>)? onAnnouncement,
     void Function(Map<String, dynamic>)? onMention,
     void Function(Map<String, dynamic>)? onSupportMessage,
+    void Function(Map<String, dynamic>)? onReport,
   }) {
     dispose();
     final socket = IO.io(
