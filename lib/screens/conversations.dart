@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
 
@@ -412,6 +416,37 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+
+  Future<void> _attach() async {
+    try {
+      final picked = await FilePicker.platform.pickFiles(type: FileType.any, allowMultiple: false);
+      if (picked == null || picked.files.isEmpty || !mounted) return;
+      setState(() => _sending = true);
+      await _api.uploadAttachment(widget.session.token, widget.conversationId, picked.files.single);
+      await _load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إرسال المرفق.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally { if (mounted) setState(() => _sending = false); }
+  }
+
+  Future<void> _openAttachment(Map<String, dynamic> message) async {
+    final filename = message['mediaPath'] as String?;
+    if (filename == null) return;
+    try {
+      final bytes = await _api.downloadAttachment(widget.session.token, widget.conversationId, filename);
+      final directory = await getTemporaryDirectory();
+      final safeName = (message['mediaName'] as String? ?? 'attachment').replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+      final file = File('${directory.path}/${message['id']}_$safeName');
+      await file.writeAsBytes(bytes, flush: true);
+      await OpenFilex.open(file.path);
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر فتح المرفق على هذا الجهاز.')));
+    }
+  }
+
   Future<void> _send() async {
     final value = _text.text.trim();
     if (value.isEmpty || _sending) return;
@@ -466,7 +501,31 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     if (!mine) Text(sender['displayName'] as String? ?? 'عضو',
                       style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary)),
-                    Text(message['content'] as String? ?? ''),
+                    if (message['type'] == 'IMAGE' && message['mediaPath'] != null)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.network(
+                          _api.mediaUrl(widget.conversationId, message['mediaPath'] as String),
+                          headers: {'Authorization': 'Bearer ${widget.session.token}'},
+                          width: 220, height: 190, fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const Padding(
+                            padding: EdgeInsets.all(12), child: Text('تعذر عرض الصورة')),
+                        ),
+                      )
+                    else if (message['type'] == 'VIDEO' || message['type'] == 'FILE')
+                      InkWell(
+                        onTap: () => _openAttachment(message),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(message['type'] == 'VIDEO' ? Icons.play_circle_outline : Icons.insert_drive_file_outlined, size: 30),
+                          const SizedBox(width: 8),
+                          Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(message['mediaName'] as String? ?? 'مرفق', maxLines: 2, overflow: TextOverflow.ellipsis),
+                            Text('اضغط للتنزيل والفتح', style: Theme.of(context).textTheme.labelSmall),
+                          ])),
+                        ]),
+                      ),
+                    if ((message['content'] as String? ?? '').isNotEmpty && message['type'] != 'FILE')
+                      Padding(padding: const EdgeInsets.only(top: 4), child: Text(message['content'] as String)),
                     if (mine && (message['reads'] as List<dynamic>? ?? []).isNotEmpty)
                       Text(
                         'قرأها: ${(message['reads'] as List<dynamic>).map((r) => (r as Map<String, dynamic>)['user']['displayName']).join('، ')}',
@@ -483,6 +542,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       SafeArea(top: false, child: Padding(
         padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
         child: Row(children: [
+          IconButton(onPressed: _sending ? null : _attach, tooltip: 'إرفاق صورة أو فيديو أو ملف', icon: const Icon(Icons.attach_file)),
           Expanded(child: TextField(controller: _text, minLines: 1, maxLines: 4,
             textInputAction: TextInputAction.send, onSubmitted: (_) => _send(),
             decoration: const InputDecoration(hintText: 'اكتب رسالة...', border: OutlineInputBorder()))),
