@@ -500,6 +500,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminGroupsScreen(session: widget.session))),
       )),
       Card(child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.system_update_alt)),
+        title: const Text('إدارة إصدار التطبيق'),
+        subtitle: const Text('تحديد الإصدار ورابط APK وسجل التغييرات والتحديث الإلزامي.'),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminAppVersionScreen(session: widget.session))),
+      )),
+      Card(child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.history_toggle_off)),
         title: const Text('سياسة الاحتفاظ بالرسائل'),
         subtitle: const Text('تحديد مدة الحذف التلقائي واستثناء رسائل مهمة.'),
@@ -695,6 +702,54 @@ class _AdminGroupsScreenState extends State<_AdminGroupsScreen> {
           trailing: IconButton(onPressed: () => _delete(group), icon: const Icon(Icons.delete_outline)),
         ));
       }),
+  );
+}
+
+class _AdminAppVersionScreen extends StatefulWidget {
+  const _AdminAppVersionScreen({required this.session});
+  final AuthSession session;
+  @override
+  State<_AdminAppVersionScreen> createState() => _AdminAppVersionScreenState();
+}
+
+class _AdminAppVersionScreenState extends State<_AdminAppVersionScreen> {
+  final _api = AuthService();
+  final _name = TextEditingController();
+  final _code = TextEditingController();
+  final _url = TextEditingController();
+  final _changelog = TextEditingController();
+  bool _force = false;
+  bool _saving = false;
+
+  Future<void> _save() async {
+    final code = int.tryParse(_code.text.trim());
+    if (_name.text.trim().isEmpty || code == null || code < 1 || !(_url.text.trim().startsWith('https://'))) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('أدخل رقم إصدار صحيحاً ورابط HTTPS صالحاً.')));
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await _api.setAdminAppVersion(widget.session.token,
+        versionName: _name.text.trim(), versionCode: code,
+        downloadUrl: _url.text.trim(), changelog: _changelog.text.trim(), forceUpdate: _force);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ إعدادات التحديث.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally { if (mounted) setState(() => _saving = false); }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('إدارة إصدار التطبيق')),
+    body: ListView(padding: const EdgeInsets.all(16), children: [
+      TextField(controller: _name, decoration: const InputDecoration(labelText: 'رقم الإصدار الظاهر مثل 1.1.0')),
+      TextField(controller: _code, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'رقم البناء (Build number)')),
+      TextField(controller: _url, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'رابط تنزيل APK بصيغة HTTPS')),
+      TextField(controller: _changelog, minLines: 3, maxLines: 7, decoration: const InputDecoration(labelText: 'المزايا والإصلاحات')),
+      SwitchListTile(value: _force, onChanged: (v) => setState(() => _force = v), title: const Text('فرض التحديث')),
+      FilledButton(onPressed: _saving ? null : _save, child: const Text('حفظ الإصدار')),
+      const Padding(padding: EdgeInsets.only(top: 12), child: Text('يجب أن يكون رقم البناء أعلى من الإصدار المنشور سابقاً، وأن يكون رابط APK متاحاً للمستخدمين.')),
+    ]),
   );
 }
 
