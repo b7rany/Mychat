@@ -187,6 +187,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       actions: [
         IconButton(tooltip: 'ملفي الشخصي والأمان', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileSettingsScreen(session: widget.session, onAccountDeleted: widget.onLogout))), icon: const Icon(Icons.account_circle_outlined)),
         IconButton(tooltip: 'الدعم الفني', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SupportCenterScreen(session: widget.session))), icon: const Icon(Icons.support_agent)),
+        IconButton(tooltip: 'الإعلانات', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AnnouncementsScreen(session: widget.session))), icon: const Icon(Icons.campaign_outlined)),
         IconButton(tooltip: 'محادثة خاصة', onPressed: _newPrivate, icon: const Icon(Icons.person_add_alt_1)),
         IconButton(tooltip: 'الانضمام برمز دعوة', onPressed: _joinByInviteCode, icon: const Icon(Icons.vpn_key_outlined)),
         IconButton(tooltip: 'المجموعات العامة', onPressed: _browsePublicGroups, icon: const Icon(Icons.public)),
@@ -1603,6 +1604,51 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 }
 
+
+class AnnouncementsScreen extends StatefulWidget {
+  const AnnouncementsScreen({super.key, required this.session});
+  final AuthSession session;
+  @override
+  State<AnnouncementsScreen> createState() => _AnnouncementsScreenState();
+}
+
+class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
+  final _api = AuthService();
+  List<dynamic> _items = [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    try {
+      final items = await _api.announcements(widget.session.token);
+      if (mounted) setState(() { _items = items; _loading = false; _error = null; });
+    } on ApiException catch (e) {
+      if (mounted) setState(() { _loading = false; _error = e.message; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('إعلانات استراحتي'), actions: [
+      IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+    ]),
+    body: _loading ? const Center(child: CircularProgressIndicator())
+      : _error != null ? Center(child: Text(_error!))
+      : _items.isEmpty ? const Center(child: Text('لا توجد إعلانات حالياً.'))
+      : ListView.builder(itemCount: _items.length, itemBuilder: (context, index) {
+        final item = Map<String, dynamic>.from(_items[index] as Map);
+        return Card(child: ListTile(
+          leading: const CircleAvatar(child: Icon(Icons.campaign)),
+          title: Text(item['title'] as String? ?? ''),
+          subtitle: Text('${item['body'] ?? ''}\n${item['conversation']?['title'] ?? 'إعلان عام'}'),
+          isThreeLine: true,
+        ));
+      }),
+  );
+}
 
 class SupportCenterScreen extends StatefulWidget {
   const SupportCenterScreen({super.key, required this.session});
