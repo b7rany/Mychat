@@ -392,6 +392,29 @@ io.on('connection', (socket) => {
       socket.emit('rtc:access-revoked', { conversationId, reason: 'USER_BLOCKED' });
       return;
     }
+    if (socket.data.rtcMode === 'PTT' && socket.data.rtcSpeaking === true) {
+      const [ptt, member, grant] = await Promise.all([
+        getPttState(conversationId),
+        prisma.conversationMember.findUnique({
+          where: { conversationId_userId: { conversationId, userId } },
+          select: { pttMuted: true, pttBlockedUntil: true }
+        }),
+        prisma.pttRequest.findFirst({
+          where: { conversationId, userId, status: 'GRANTED', expiresAt: { gt: new Date() } },
+          select: { id: true }
+        })
+      ]);
+      if (!ptt.enabled || member?.pttMuted || (member?.pttBlockedUntil && member.pttBlockedUntil > new Date()) || !grant) {
+        await socket.leave(room);
+        socket.data.rtcRoom = undefined;
+        socket.data.rtcMode = undefined;
+        socket.data.rtcConversationId = undefined;
+        socket.data.rtcSpeaking = false;
+        socket.emit('rtc:force-stop', { userId, reason: 'PTT_PERMISSION_REVOKED' });
+        socket.emit('rtc:access-revoked', { conversationId, reason: 'PTT_PERMISSION_REVOKED' });
+        return;
+      }
+    }
     const targetSockets = [...(io.sockets.adapter.rooms.get(room) ?? [])]
       .map(id => io.sockets.sockets.get(id))
       .filter(peer => peer?.data.userId === parsed.data.toUserId);
