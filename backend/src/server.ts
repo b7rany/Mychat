@@ -158,6 +158,7 @@ app.use(cors({ origin: process.env.CORS_ORIGIN?.split(',') ?? '*' }));
 app.use(express.json({ limit: '32kb' }));
 app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false }));
 const recoveryRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'RECOVERY_RATE_LIMITED' } });
+const reportRateLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'REPORT_RATE_LIMITED' } });
 
 type TokenPayload = { userId: string; role: 'MEMBER' | 'ADMIN' };
 type AuthRequest = Request & { auth?: TokenPayload };
@@ -2090,7 +2091,7 @@ app.patch('/api/admin/support/tickets/:id', authenticate, asyncRoute(async (req,
   return res.json({ ticket });
 }));
 
-app.post('/api/reports', authenticate, asyncRoute(async (req, res) => {
+app.post('/api/reports', authenticate, reportRateLimit, asyncRoute(async (req, res) => {
   const parsed = z.object({
     targetUserId: z.string().min(1).max(128),
     conversationId: z.string().min(1).max(128).optional(),
@@ -2559,6 +2560,10 @@ app.patch('/api/admin/users/:id/action', authenticate, asyncRoute(async (req, re
 
 app.get('/api/admin/reports', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const allowedStatuses = ['NEW', 'IN_REVIEW', 'RESOLVED', 'CLOSED'];
+  if (req.query.status !== undefined && (typeof req.query.status !== 'string' || !allowedStatuses.includes(req.query.status))) {
+    return res.status(400).json({ error: 'INVALID_REPORT_STATUS' });
+  }
   const status = typeof req.query.status === 'string' ? req.query.status : undefined;
   const reports = await prisma.userReport.findMany({
     where: status && ['NEW', 'IN_REVIEW', 'RESOLVED', 'CLOSED'].includes(status) ? { status } : {},
@@ -2578,6 +2583,8 @@ app.patch('/api/admin/reports/:id', authenticate, asyncRoute(async (req, res) =>
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   const parsed = z.object({ status: z.enum(['NEW', 'IN_REVIEW', 'RESOLVED', 'CLOSED']) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const existing = await prisma.userReport.findUnique({ where: { id: String(req.params.id) }, select: { id: true } });
+  if (!existing) return res.status(404).json({ error: 'REPORT_NOT_FOUND' });
   const report = await prisma.userReport.update({
     where: { id: String(req.params.id) },
     data: { status: parsed.data.status },
