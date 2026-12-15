@@ -52,6 +52,7 @@ model User {
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
+  announcementsCreated Announcement[]
   supportTickets        SupportTicket[]
   supportMessages       SupportMessage[]
   reportsFiled          UserReport[] @relation("ReportFiledBy")
@@ -102,6 +103,7 @@ model Conversation {
   messages    Message[]
   pinnedMessages PinnedMessage[]
   reports     UserReport[]
+  announcements Announcement[]
   polls       Poll[]
 
   @@index([type, updatedAt])
@@ -372,4 +374,20 @@ model SupportMessage {
   ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   sender    User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
   @@index([ticketId, createdAt])
+}
+
+
+model Announcement {
+  id             String   @id @default(cuid())
+  title          String
+  body           String   @db.Text
+  audience       String   @default("ALL")
+  conversationId String?
+  createdById    String
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  createdBy      User     @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  @@index([isActive, createdAt])
+  @@index([conversationId, isActive])
 }
