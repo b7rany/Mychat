@@ -268,6 +268,20 @@ class AuthService {
     await _authorizedPost('/api/conversations/$conversationId/members', token, {'publicId': publicId});
   }
 
+  Future<Map<String, dynamic>> audioSettings(String token, String conversationId) async =>
+      _authorizedGet('/api/conversations/$conversationId/audio-settings', token);
+
+  Future<void> setGroupAudioEnabled(String token, String conversationId, bool enabled) async {
+    await _authorizedPatch('/api/conversations/$conversationId/audio-settings', token, {'enabled': enabled});
+  }
+
+  Future<Map<String, dynamic>> adminFeatures(String token) async =>
+      _authorizedGet('/api/features', token);
+
+  Future<void> setAdminAudioEnabled(String token, bool enabled) async {
+    await _authorizedPatch('/api/admin/features', token, {'audioMessagesEnabled': enabled});
+  }
+
   Future<List<dynamic>> groupMembers(String token, String conversationId) async =>
       (await _authorizedGet('/api/conversations/$conversationId/members', token))['members'] as List<dynamic>;
 
