@@ -656,6 +656,34 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
 
 
+  Future<void> _manageGroupMediaSettings() async {
+    try {
+      final current = await _api.mediaSettings(widget.session.token, widget.conversationId);
+      if (!mounted) return;
+      bool images = current['group']?['imagesEnabled'] != false;
+      bool videos = current['group']?['videosEnabled'] != false;
+      bool files = current['group']?['filesEnabled'] != false;
+      final result = await showDialog<List<bool>>(context: context, builder: (ctx) =>
+        StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+          title: const Text('إعدادات وسائط المجموعة'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('الصور'), value: images, onChanged: (v) => refresh(() => images = v)),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('الفيديو'), value: videos, onChanged: (v) => refresh(() => videos = v)),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('الملفات والمستندات'), value: files, onChanged: (v) => refresh(() => files = v)),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, [images, videos, files]), child: const Text('حفظ')),
+          ],
+        )));
+      if (result == null) return;
+      await _api.updateMediaSettings(widget.session.token, widget.conversationId, imagesEnabled: result[0], videosEnabled: result[1], filesEnabled: result[2]);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ إعدادات الوسائط.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _manageGroupSettings() async {
     try {
       final settings = await _api.groupSettings(widget.session.token, widget.conversationId);
@@ -1278,6 +1306,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           session: widget.session, conversationId: widget.conversationId, myRole: widget.myRole))),
         icon: const Icon(Icons.podcasts)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'إعدادات المجموعة', onPressed: _manageGroupSettings, icon: const Icon(Icons.tune)),
+      if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'إعدادات الوسائط', onPressed: _manageGroupMediaSettings, icon: const Icon(Icons.perm_media)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'رابط الدعوة', onPressed: _manageInvite, icon: const Icon(Icons.link)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'طلبات الانضمام', onPressed: _showJoinRequests, icon: const Icon(Icons.person_add_alt)),
       if (widget.isGroup && widget.myRole == 'OWNER') IconButton(tooltip: 'إنشاء استطلاع', onPressed: _createPoll, icon: const Icon(Icons.add_chart)),
