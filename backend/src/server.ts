@@ -847,7 +847,8 @@ app.get('/api/conversations/:id/broadcast', authenticate, asyncRoute(async (req,
     prisma.liveBroadcast.findFirst({
       where: { conversationId, isActive: true }, orderBy: { startedAt: 'desc' },
       include: { requests: { where: access.membership.role === 'OWNER' ? {} : { userId: req.auth!.userId },
-        orderBy: { createdAt: 'asc' }, include: { broadcast: { select: { id: true } } } }
+        orderBy: { createdAt: 'asc' },
+        include: { user: { select: { id: true, publicId: true, displayName: true } } } }
     })
   ]);
   return res.json({
