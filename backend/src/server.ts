@@ -1622,6 +1622,23 @@ app.patch('/api/admin/calls', authenticate, asyncRoute(async (req, res) => {
     create: { id: 'global', ...parsed.data },
     update: parsed.data
   });
+  for (const client of io.sockets.sockets.values()) {
+    const mode = client.data.rtcMode as string | undefined;
+    const shouldStop = (mode === 'CALL_AUDIO' && parsed.data.voiceCallsEnabled === false) ||
+      (mode === 'CALL_VIDEO' && parsed.data.videoCallsEnabled === false);
+    if (!shouldStop) continue;
+    const room = client.data.rtcRoom as string | undefined;
+    const conversationId = client.data.rtcConversationId as string | undefined;
+    if (room && client.rooms.has(room)) {
+      client.to(room).emit('rtc:peer-left', { userId: client.data.userId });
+      await client.leave(room);
+    }
+    client.data.rtcRoom = undefined;
+    client.data.rtcMode = undefined;
+    client.data.rtcConversationId = undefined;
+    client.data.rtcSpeaking = false;
+    client.emit('rtc:access-revoked', { conversationId, reason: 'CALL_FEATURE_DISABLED' });
+  }
   return res.json({
     voiceCallsEnabled: setting.voiceCallsEnabled,
     videoCallsEnabled: setting.videoCallsEnabled
