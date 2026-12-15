@@ -1502,6 +1502,85 @@ app.patch('/api/conversations/:id/audio-settings', authenticate, asyncRoute(asyn
   return res.json({ success: true, enabled: conversation.audioMessagesEnabled });
 }));
 
+app.post('/api/support/tickets', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({
+    subject: z.string().trim().min(3).max(120),
+    message: z.string().trim().min(3).max(4000)
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const ticket = await prisma.supportTicket.create({
+    data: {
+      userId: req.auth!.userId,
+      subject: parsed.data.subject,
+      messages: { create: { senderId: req.auth!.userId, content: parsed.data.message } }
+    },
+    include: { messages: { orderBy: { createdAt: 'asc' } } }
+  });
+  return res.status(201).json({ ticket });
+}));
+
+app.get('/api/support/tickets', authenticate, asyncRoute(async (req, res) => {
+  const tickets = await prisma.supportTicket.findMany({
+    where: { userId: req.auth!.userId },
+    orderBy: { updatedAt: 'desc' },
+    include: { _count: { select: { messages: true } } }
+  });
+  return res.json({ tickets });
+}));
+
+app.get('/api/support/tickets/:id/messages', authenticate, asyncRoute(async (req, res) => {
+  const ticket = await prisma.supportTicket.findUnique({
+    where: { id: String(req.params.id) }, select: { id: true, userId: true }
+  });
+  if (!ticket) return res.status(404).json({ error: 'TICKET_NOT_FOUND' });
+  if (ticket.userId !== req.auth!.userId && req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'FORBIDDEN' });
+  const messages = await prisma.supportMessage.findMany({
+    where: { ticketId: ticket.id },
+    orderBy: { createdAt: 'asc' },
+    include: { sender: { select: { id: true, displayName: true, role: true } } }
+  });
+  return res.json({ messages });
+}));
+
+app.post('/api/support/tickets/:id/messages', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({ content: z.string().trim().min(1).max(4000) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const ticket = await prisma.supportTicket.findUnique({ where: { id: String(req.params.id) } });
+  if (!ticket) return res.status(404).json({ error: 'TICKET_NOT_FOUND' });
+  if (ticket.userId !== req.auth!.userId && req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'FORBIDDEN' });
+  if (ticket.status === 'CLOSED') return res.status(400).json({ error: 'TICKET_CLOSED' });
+  const message = await prisma.supportMessage.create({
+    data: { ticketId: ticket.id, senderId: req.auth!.userId, content: parsed.data.content },
+    include: { sender: { select: { id: true, displayName: true, role: true } } }
+  });
+  await prisma.supportTicket.update({
+    where: { id: ticket.id },
+    data: { updatedAt: new Date(), ...(req.auth?.role === 'ADMIN' ? { status: 'REPLIED' } : { status: 'IN_PROGRESS' }) }
+  });
+  return res.status(201).json({ message });
+}));
+
+app.get('/api/admin/support/tickets', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const tickets = await prisma.supportTicket.findMany({
+    orderBy: { updatedAt: 'desc' }, take: 100,
+    include: { user: { select: { id: true, displayName: true, publicId: true } }, _count: { select: { messages: true } } }
+  });
+  return res.json({ tickets });
+}));
+
+app.patch('/api/admin/support/tickets/:id', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const parsed = z.object({ status: z.enum(['NEW', 'IN_PROGRESS', 'REPLIED', 'CLOSED']) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const ticket = await prisma.supportTicket.update({
+    where: { id: String(req.params.id) },
+    data: { status: parsed.data.status },
+    select: { id: true, status: true, updatedAt: true }
+  });
+  return res.json({ ticket });
+}));
+
 app.post('/api/reports', authenticate, asyncRoute(async (req, res) => {
   const parsed = z.object({
     targetUserId: z.string().min(1).max(128),
