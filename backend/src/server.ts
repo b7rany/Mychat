@@ -1345,7 +1345,12 @@ app.get('/api/conversations/:id/media/:filename', authenticate, asyncRoute(async
 
 app.get('/api/features', authenticate, asyncRoute(async (_req, res) => {
   const setting = await prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } });
-  return res.json({ audioMessagesEnabled: setting?.audioMessagesEnabled ?? true, pttEnabled: setting?.pttEnabled ?? true });
+  return res.json({
+    audioMessagesEnabled: setting?.audioMessagesEnabled ?? true,
+    pttEnabled: setting?.pttEnabled ?? true,
+    voiceCallsEnabled: setting?.voiceCallsEnabled ?? true,
+    videoCallsEnabled: setting?.videoCallsEnabled ?? true
+  });
 }));
 
 app.patch('/api/admin/features', authenticate, asyncRoute(async (req, res) => {
