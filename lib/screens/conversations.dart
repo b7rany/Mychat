@@ -1430,6 +1430,39 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  Future<void> _reportMessage(Map<String, dynamic> message) async {
+    final sender = Map<String, dynamic>.from(message['sender'] as Map? ?? {});
+    final targetUserId = sender['id'] as String?;
+    final messageId = message['id'] as String?;
+    if (targetUserId == null || messageId == null || targetUserId == widget.session.userId) return;
+    final reason = await showDialog<String>(context: context, builder: (ctx) => SimpleDialog(
+      title: const Text('الإبلاغ عن الرسالة'),
+      children: [
+        for (final item in const {
+          'SPAM': 'رسائل مزعجة',
+          'HARASSMENT': 'إساءة أو مضايقة',
+          'INAPPROPRIATE': 'محتوى غير لائق',
+          'IMPERSONATION': 'انتحال شخصية',
+          'OTHER': 'سبب آخر',
+        }.entries)
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, item.key), child: Text(item.value)),
+      ],
+    ));
+    if (reason == null || !mounted) return;
+    try {
+      await _api.submitUserReport(
+        token: widget.session.token,
+        targetUserId: targetUserId,
+        conversationId: widget.conversationId,
+        messageId: messageId,
+        reason: reason,
+      );
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إرسال بلاغ الرسالة إلى إدارة التطبيق.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _send() async {
     final value = _text.text.trim();
     if (value.isEmpty || _sending) return;
@@ -1549,8 +1582,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         style: Theme.of(context).textTheme.labelSmall,
                       ),
                     const SizedBox(height: 3),
-                    Text(_time(message['createdAt'] as String?),
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      Text(_time(message['createdAt'] as String?),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                      if (!mine) IconButton(
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                        padding: EdgeInsets.zero,
+                        tooltip: 'الإبلاغ عن الرسالة',
+                        onPressed: () => _reportMessage(message),
+                        icon: const Icon(Icons.flag_outlined, size: 16),
+                      ),
+                    ]),
                   ]),
                 ),
               ));
