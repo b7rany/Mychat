@@ -288,6 +288,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   String? _error;
   bool _autoDownloadMedia = false;
   String? _mediaCacheDirectory;
+  bool _sendAsAnnouncement = false;
   List<dynamic> _mentionMembers = [];
   String? _mentionQuery;
 
@@ -1362,10 +1363,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
     setState(() => _sending = true);
     try {
-      await _api.uploadAudio(widget.session.token, widget.conversationId, path);
+      await _api.uploadAudio(widget.session.token, widget.conversationId, path, announcement: _sendAsAnnouncement);
       await _load();
       try { await File(path).delete(); } catch (_) {}
-      if (mounted) setState(() { _previewPath = null; _recordingPath = null; });
+      if (mounted) setState(() { _previewPath = null; _recordingPath = null; _sendAsAnnouncement = false; });
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } finally { if (mounted) setState(() => _sending = false); }
@@ -1561,7 +1562,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         ),
                       )
                     else if (message['type'] == 'AUDIO')
-                      InkWell(onTap: () => _playVoiceMessage(message), child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(_playingMessageId == message['id'] ? Icons.stop_circle_outlined : Icons.play_circle_fill, size: 34), const SizedBox(width: 8), const Text('رسالة صوتية')]))
+                      InkWell(onTap: () => _playVoiceMessage(message), child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(_playingMessageId == message['id'] ? Icons.stop_circle_outlined : Icons.play_circle_fill, size: 34), const SizedBox(width: 8), Text(message['isAnnouncement'] == true ? 'إعلان صوتي من مدير المجموعة' : 'رسالة صوتية')]))
                     else if (message['type'] == 'VIDEO' || message['type'] == 'FILE')
                       InkWell(
                         onTap: () => _openAttachment(message),
@@ -1626,7 +1627,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           if (_previewPath != null) ...[
             IconButton(onPressed: _previewVoiceRecording, tooltip: 'استماع قبل الإرسال', icon: const Icon(Icons.play_circle_outline)),
             IconButton(onPressed: _sending ? null : _discardVoiceRecording, tooltip: 'حذف التسجيل', icon: const Icon(Icons.delete_outline)),
-            IconButton.filled(onPressed: _sending ? null : _sendVoiceRecording, tooltip: 'إرسال الرسالة الصوتية', icon: const Icon(Icons.send)),
+            if (widget.isGroup && widget.myRole == 'OWNER')
+              IconButton(
+                onPressed: _sending ? null : () => setState(() => _sendAsAnnouncement = !_sendAsAnnouncement),
+                tooltip: 'إرسال كإعلان صوتي لجميع أعضاء المجموعة',
+                color: _sendAsAnnouncement ? Theme.of(context).colorScheme.primary : null,
+                icon: const Icon(Icons.campaign_outlined),
+              ),
+            IconButton.filled(onPressed: _sending ? null : _sendVoiceRecording, tooltip: _sendAsAnnouncement ? 'إرسال الإعلان الصوتي' : 'إرسال الرسالة الصوتية', icon: const Icon(Icons.send)),
           ] else if (_recording)
             IconButton.filled(onPressed: _stopVoiceRecording, tooltip: 'إيقاف التسجيل', icon: const Icon(Icons.stop_circle))
           else
