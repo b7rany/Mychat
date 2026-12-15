@@ -1,4 +1,3 @@
-ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "unusedBlockCompat" BOOLEAN;
 CREATE TABLE "UserBlock" (
   "id" TEXT NOT NULL,
   "blockerId" TEXT NOT NULL,
