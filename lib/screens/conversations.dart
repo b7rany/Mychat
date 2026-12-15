@@ -1637,6 +1637,9 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
   final RealtimeMediaService _audio = RealtimeMediaService();
   final RealtimeMediaService _screen = RealtimeMediaService();
   final RTCVideoRenderer _screenRenderer = RTCVideoRenderer();
+  final TextEditingController _chatController = TextEditingController();
+  List<dynamic> _chatMessages = [];
+  bool _sendingChat = false;
   Map<String, dynamic>? _state;
   Timer? _timer;
   bool _loading = true;
@@ -1680,8 +1683,9 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
   Future<void> _load({bool silent = false}) async {
     try {
       final value = await _api.broadcastState(widget.session.token, widget.conversationId);
+      final messages = await _api.messages(widget.session.token, widget.conversationId);
       if (!mounted) return;
-      setState(() { _state = value; _loading = false; _error = null; });
+      setState(() { _state = value; _chatMessages = messages; _loading = false; _error = null; });
       if (value['broadcast'] != null) {
         await _ensureAudioListener();
         if (value['screenSharingEnabled'] == true) await _ensureScreenListener();
@@ -1745,6 +1749,21 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
       await _load();
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _sendChatMessage() async {
+    final value = _chatController.text.trim();
+    if (value.isEmpty || _sendingChat) return;
+    setState(() => _sendingChat = true);
+    try {
+      await _api.sendMessage(widget.session.token, widget.conversationId, value);
+      _chatController.clear();
+      await _load(silent: true);
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _sendingChat = false);
     }
   }
 
@@ -1884,6 +1903,7 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
     unawaited(_screen.dispose());
     unawaited(_audio.dispose());
     unawaited(_screenRenderer.dispose());
+    _chatController.dispose();
     super.dispose();
   }
 
@@ -1983,6 +2003,43 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
                   );
                 }),
               ],
+              const SizedBox(height: 20),
+              const Text('دردشة البث', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+              const SizedBox(height: 8),
+              Card(
+                child: SizedBox(
+                  height: 220,
+                  child: _chatMessages.isEmpty
+                    ? const Center(child: Text('لا توجد رسائل في المحادثة بعد.'))
+                    : ListView.builder(
+                        padding: const EdgeInsets.all(10),
+                        itemCount: _chatMessages.length > 12 ? 12 : _chatMessages.length,
+                        itemBuilder: (context, index) {
+                          final message = _chatMessages[_chatMessages.length - ( _chatMessages.length > 12 ? 12 : _chatMessages.length) + index] as Map<String, dynamic>;
+                          final sender = message['sender'] as Map<String, dynamic>? ?? {};
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Text('${sender['displayName'] ?? 'عضو'}: ${message['content'] ?? ''}'),
+                          );
+                        },
+                      ),
+                ),
+              ),
+              Row(children: [
+                Expanded(child: TextField(
+                  controller: _chatController,
+                  minLines: 1, maxLines: 3,
+                  decoration: const InputDecoration(hintText: 'اكتب رسالة للمجموعة...', border: OutlineInputBorder()),
+                  onSubmitted: (_) => _sendChatMessage(),
+                )),
+                const SizedBox(width: 8),
+                IconButton.filled(
+                  onPressed: _sendingChat ? null : _sendChatMessage,
+                  icon: _sendingChat
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.send),
+                ),
+              ]),
             ]),
     );
   }
