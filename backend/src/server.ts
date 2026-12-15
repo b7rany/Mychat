@@ -11,7 +11,8 @@ import { z } from 'zod';
 import { PrismaClient } from '@prisma/client';
 import multer from 'multer';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
-import { mkdirSync, createReadStream } from 'node:fs';
+import { mkdirSync, createReadStream, readdirSync, readFileSync, writeFileSync, statSync, cpSync } from 'node:fs';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import os from 'node:os';
 
@@ -20,6 +21,113 @@ const app = express();
 const mediaDir = path.resolve(process.env.MEDIA_DIR ?? './uploads');
 mkdirSync(mediaDir, { recursive: true });
 const allowedMedia = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime', 'application/pdf', 'text/plain', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'audio/mp4', 'audio/aac', 'audio/mpeg', 'audio/ogg', 'audio/wav', 'audio/webm']);
+const backupDir = path.resolve(process.env.BACKUP_DIR ?? './backups');
+mkdirSync(backupDir, { recursive: true });
+
+async function createDatabaseBackup() {
+  const tables = {
+    users: await prisma.user.findMany(),
+    conversations: await prisma.conversation.findMany(),
+    globalFeatureSettings: await prisma.globalFeatureSetting.findMany(),
+    conversationMembers: await prisma.conversationMember.findMany(),
+    messages: await prisma.message.findMany(),
+    messageReads: await prisma.messageRead.findMany(),
+    pinnedMessages: await prisma.pinnedMessage.findMany(),
+    polls: await prisma.poll.findMany(),
+    pollOptions: await prisma.pollOption.findMany(),
+    pollVotes: await prisma.pollVote.findMany(),
+    pttRequests: await prisma.pttRequest.findMany(),
+    liveBroadcasts: await prisma.liveBroadcast.findMany(),
+    broadcastSpeakerRequests: await prisma.broadcastSpeakerRequest.findMany(),
+    groupJoinRequests: await prisma.groupJoinRequest.findMany(),
+    groupInvites: await prisma.groupInvite.findMany(),
+    userBlocks: await prisma.userBlock.findMany(),
+    userReports: await prisma.userReport.findMany(),
+    adminUserActions: await prisma.adminUserAction.findMany(),
+    supportTickets: await prisma.supportTicket.findMany(),
+    supportMessages: await prisma.supportMessage.findMany(),
+    announcements: await prisma.announcement.findMany(),
+    messageMentions: await prisma.messageMention.findMany()
+  };
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const filename = `esterahaati-${stamp}.json.gz`;
+  const fullPath = path.join(backupDir, filename);
+  const payload = { version: 1, createdAt: new Date().toISOString(), tables };
+  writeFileSync(fullPath, gzipSync(Buffer.from(JSON.stringify(payload))), { mode: 0o600 });
+  const mediaBackup = path.join(backupDir, filename + '.media');
+  cpSync(mediaDir, mediaBackup, { recursive: true, force: true });
+  return { filename, createdAt: payload.createdAt, sizeBytes: statSync(fullPath).size };
+}
+
+function reviveBackupDates(value: any): any {
+  if (Array.isArray(value)) return value.map(reviveBackupDates);
+  if (value && typeof value === 'object') {
+    const result: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      result[key] = typeof item === 'string' && /(At|Until)$/.test(key) ? new Date(item) : reviveBackupDates(item);
+    }
+    return result;
+  }
+  return value;
+}
+
+async function restoreDatabaseBackup(filename: string) {
+  const fullPath = path.join(backupDir, filename);
+  const snapshot = JSON.parse(gunzipSync(readFileSync(fullPath)).toString('utf8')) as { version: number; tables: Record<string, any[]> };
+  if (snapshot.version !== 1 || !snapshot.tables) throw new Error('INVALID_BACKUP');
+  const t = snapshot.tables;
+  const data = (key: string) => reviveBackupDates(t[key] ?? []);
+  await prisma.$transaction(async tx => {
+    await tx.messageMention.deleteMany();
+    await tx.messageRead.deleteMany();
+    await tx.pinnedMessage.deleteMany();
+    await tx.pollVote.deleteMany();
+    await tx.pollOption.deleteMany();
+    await tx.poll.deleteMany();
+    await tx.pttRequest.deleteMany();
+    await tx.broadcastSpeakerRequest.deleteMany();
+    await tx.liveBroadcast.deleteMany();
+    await tx.groupJoinRequest.deleteMany();
+    await tx.groupInvite.deleteMany();
+    await tx.userReport.deleteMany();
+    await tx.userBlock.deleteMany();
+    await tx.adminUserAction.deleteMany();
+    await tx.supportMessage.deleteMany();
+    await tx.supportTicket.deleteMany();
+    await tx.announcement.deleteMany();
+    await tx.message.deleteMany();
+    await tx.conversationMember.deleteMany();
+    await tx.conversation.deleteMany();
+    await tx.globalFeatureSetting.deleteMany();
+    await tx.user.deleteMany();
+    const insert = async (model: any, key: string) => { const rows = data(key); if (rows.length) await model.createMany({ data: rows }); };
+    await insert(tx.user, 'users');
+    await insert(tx.conversation, 'conversations');
+    await insert(tx.globalFeatureSetting, 'globalFeatureSettings');
+    await insert(tx.conversationMember, 'conversationMembers');
+    await insert(tx.message, 'messages');
+    await insert(tx.messageRead, 'messageReads');
+    await insert(tx.pinnedMessage, 'pinnedMessages');
+    await insert(tx.poll, 'polls');
+    await insert(tx.pollOption, 'pollOptions');
+    await insert(tx.pollVote, 'pollVotes');
+    await insert(tx.pttRequest, 'pttRequests');
+    await insert(tx.liveBroadcast, 'liveBroadcasts');
+    await insert(tx.broadcastSpeakerRequest, 'broadcastSpeakerRequests');
+    await insert(tx.groupJoinRequest, 'groupJoinRequests');
+    await insert(tx.groupInvite, 'groupInvites');
+    await insert(tx.userBlock, 'userBlocks');
+    await insert(tx.userReport, 'userReports');
+    await insert(tx.adminUserAction, 'adminUserActions');
+    await insert(tx.supportTicket, 'supportTickets');
+    await insert(tx.supportMessage, 'supportMessages');
+    await insert(tx.announcement, 'announcements');
+    await insert(tx.messageMention, 'messageMentions');
+  }, { timeout: 120000 });
+  const mediaBackup = path.join(backupDir, filename + '.media');
+  if (require('node:fs').existsSync(mediaBackup)) cpSync(mediaBackup, mediaDir, { recursive: true, force: true });
+}
+
 const mediaUpload = multer({
   storage: multer.diskStorage({ destination: mediaDir, filename: (_req, file, cb) => cb(null, `${randomUUID()}${path.extname(file.originalname).slice(0, 12)}`) }),
   limits: { fileSize: 50 * 1024 * 1024, files: 1 },
@@ -2109,6 +2217,31 @@ app.patch('/api/admin/reports/:id', authenticate, asyncRoute(async (req, res) =>
   return res.json({ report });
 }));
 
+app.get('/api/admin/backups', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const backups = readdirSync(backupDir).filter(name => /^esterahaati-[0-9T-]+\.json\.gz$/.test(name)).map(filename => ({
+    filename, sizeBytes: statSync(path.join(backupDir, filename)).size,
+    createdAt: statSync(path.join(backupDir, filename)).mtime.toISOString()
+  })).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return res.json({ backups });
+}));
+
+app.post('/api/admin/backups', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const backup = await createDatabaseBackup();
+  return res.status(201).json({ backup });
+}));
+
+app.post('/api/admin/backups/:filename/restore', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const filename = String(req.params.filename);
+  if (!/^esterahaati-[0-9T-]+\.json\.gz$/.test(filename) || !req.body?.confirm) {
+    return res.status(400).json({ error: 'BACKUP_RESTORE_CONFIRMATION_REQUIRED' });
+  }
+  await restoreDatabaseBackup(filename);
+  return res.json({ success: true });
+}));
+
 app.get('/api/admin/health', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   const startedAt = new Date(Date.now() - process.uptime() * 1000).toISOString();
@@ -2144,6 +2277,16 @@ app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   console.error(error);
   return res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
 });
+
+async function ensureDailyBackup() {
+  try {
+    const latest = readdirSync(backupDir).filter(name => /^esterahaati-[0-9T-]+\.json\.gz$/.test(name))
+      .map(name => statSync(path.join(backupDir, name)).mtimeMs).sort((a, b) => b - a)[0] ?? 0;
+    if (Date.now() - latest >= 24 * 60 * 60 * 1000) await createDatabaseBackup();
+  } catch (error) { console.error('Automatic backup failed:', error); }
+}
+void ensureDailyBackup();
+setInterval(() => { void createDatabaseBackup().catch(error => console.error('Automatic backup failed:', error)); }, 24 * 60 * 60 * 1000).unref();
 
 httpServer.listen(port, () => {
   console.log(`Esterahti API and realtime gateway listening on port ${port}`);
