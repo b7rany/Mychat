@@ -1916,6 +1916,8 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
           ]),
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('المعرف: ${user['publicId'] ?? 'غير محدد'}'),
+            const SizedBox(height: 6),
+            Text('آخر ظهور: ${user['lastSeenAt'] == null ? 'غير متاح' : _time(user['lastSeenAt'] as String?)}'),
             const SizedBox(height: 8),
             Text((user['bio'] as String? ?? '').isEmpty ? 'لا يوجد وصف شخصي.' : user['bio'] as String),
             const SizedBox(height: 8),
@@ -2125,7 +2127,9 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
               role == 'OWNER' ? 'مدير المجموعة' : role == 'MODERATOR'
                 ? (member['canPin'] == true ? 'مشرف • يستطيع تثبيت الرسائل' : 'مشرف')
                 : (member['canPttDirectly'] == true ? 'عضو • تحدث مباشر' : 'عضو'),
-              _onlineIds.contains(member['userId']) ? 'يشاهد المحادثة الآن' : 'غير متصل',
+              _onlineIds.contains(member['userId'])
+                ? 'متصل الآن'
+                : 'آخر ظهور: ${member['lastSeenAt'] == null ? 'غير متاح' : _time(member['lastSeenAt'] as String?)}',
             ].join(' • ')),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.circle, size: 9, color: _onlineIds.contains(member['userId']) ? Colors.green : Colors.grey),
