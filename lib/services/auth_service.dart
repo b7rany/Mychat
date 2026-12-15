@@ -237,6 +237,59 @@ class AuthService {
     await _authorizedPost('/api/conversations/$conversationId/members', token, {'publicId': publicId});
   }
 
+  Future<List<dynamic>> groupMembers(String token, String conversationId) async =>
+      (await _authorizedGet('/api/conversations/$conversationId/members', token))['members'] as List<dynamic>;
+
+  Future<void> setMemberRole(String token, String conversationId, String userId, String role) async {
+    await _authorizedPatch('/api/conversations/$conversationId/members/$userId/role', token, {'role': role});
+  }
+
+  Future<void> setPinPermission(String token, String conversationId, String userId, bool canPin) async {
+    await _authorizedPatch('/api/conversations/$conversationId/members/$userId/pin-permission', token, {'canPin': canPin});
+  }
+
+  Future<void> removeGroupMember(String token, String conversationId, String userId) async {
+    await _authorizedDelete('/api/conversations/$conversationId/members/$userId', token);
+  }
+
+  Future<List<dynamic>> pinnedMessages(String token, String conversationId) async =>
+      (await _authorizedGet('/api/conversations/$conversationId/pins', token))['pins'] as List<dynamic>;
+
+  Future<void> pinMessage(String token, String conversationId, String messageId) async {
+    await _authorizedPost('/api/conversations/$conversationId/messages/$messageId/pin', token, {});
+  }
+
+  Future<void> unpinMessage(String token, String conversationId, String messageId) async {
+    await _authorizedDelete('/api/conversations/$conversationId/messages/$messageId/pin', token);
+  }
+
+  Future<Map<String, dynamic>> _authorizedPatch(String path, String token, Map<String, dynamic> body) async {
+    late http.Response response;
+    try {
+      response = await _client.patch(_uri(path),
+        headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
+        body: jsonEncode(body)).timeout(const Duration(seconds: 20));
+    } catch (_) { throw ApiException('تعذر الاتصال بالخادم.'); }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(_messageFor(data['error'] as String?), statusCode: response.statusCode);
+    }
+    return data;
+  }
+
+  Future<void> _authorizedDelete(String path, String token) async {
+    late http.Response response;
+    try {
+      response = await _client.delete(_uri(path), headers: {'Authorization': 'Bearer $token'})
+          .timeout(const Duration(seconds: 20));
+    } catch (_) { throw ApiException('تعذر الاتصال بالخادم.'); }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      Map<String, dynamic> data = {};
+      try { data = jsonDecode(response.body) as Map<String, dynamic>; } catch (_) {}
+      throw ApiException(_messageFor(data['error'] as String?), statusCode: response.statusCode);
+    }
+  }
+
   Future<void> leaveConversation(String token, String conversationId) async {
     await _authorizedPost('/api/conversations/$conversationId/leave', token, {});
   }
