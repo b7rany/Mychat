@@ -156,14 +156,17 @@ const io = new SocketIOServer(httpServer, {
 io.use((socket, next) => {
   const token = socket.handshake.auth?.token;
   if (typeof token !== 'string' || !token) return next(new Error('AUTH_REQUIRED'));
-  try {
-    const payload = jwt.verify(token, jwtSecret!) as TokenPayload;
-    socket.data.userId = payload.userId;
-    socket.data.role = payload.role;
-    next();
-  } catch {
-    next(new Error('INVALID_TOKEN'));
-  }
+  let payload: TokenPayload;
+  try { payload = jwt.verify(token, jwtSecret!) as TokenPayload; }
+  catch { return next(new Error('INVALID_TOKEN')); }
+  void prisma.user.findUnique({ where: { id: payload.userId }, select: { isActive: true } })
+    .then(user => {
+      if (!user?.isActive) return next(new Error('ACCOUNT_DISABLED'));
+      socket.data.userId = payload.userId;
+      socket.data.role = payload.role;
+      next();
+    })
+    .catch(() => next(new Error('AUTH_FAILED')));
 });
 async function evictUserFromConversation(conversationId: string, userId: string) {
   const room = `conversation:${conversationId}`;
@@ -397,12 +400,16 @@ function authenticate(req: AuthRequest, res: Response, next: NextFunction) {
   const value = req.header('authorization');
   const token = value?.startsWith('Bearer ') ? value.slice(7) : undefined;
   if (!token) return res.status(401).json({ error: 'AUTH_REQUIRED' });
-  try {
-    req.auth = jwt.verify(token, jwtSecret!) as TokenPayload;
-    next();
-  } catch {
-    return res.status(401).json({ error: 'INVALID_TOKEN' });
-  }
+  let payload: TokenPayload;
+  try { payload = jwt.verify(token, jwtSecret!) as TokenPayload; }
+  catch { return res.status(401).json({ error: 'INVALID_TOKEN' }); }
+  void prisma.user.findUnique({ where: { id: payload.userId }, select: { isActive: true } })
+    .then(user => {
+      if (!user?.isActive) return res.status(403).json({ error: 'ACCOUNT_DISABLED' });
+      req.auth = payload;
+      next();
+    })
+    .catch(next);
 }
 
 const registerSchema = z.object({
