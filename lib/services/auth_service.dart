@@ -109,6 +109,18 @@ class AuthService {
         return 'يجب تعيين مدير آخر للمجموعة قبل المغادرة.';
       case 'ALREADY_MEMBER':
         return 'هذا العضو موجود في المجموعة بالفعل.';
+      case 'GROUP_OWNER_ONLY':
+        return 'هذه الصلاحية متاحة لمدير المجموعة فقط.';
+      case 'MEMBER_NOT_FOUND':
+        return 'لم يتم العثور على العضو في المجموعة.';
+      case 'MODERATOR_NOT_FOUND':
+        return 'لم يتم العثور على المشرف.';
+      case 'CANNOT_REMOVE_MODERATOR':
+        return 'لا يمكن للمشرف إزالة مشرف آخر.';
+      case 'PIN_PERMISSION_REQUIRED':
+        return 'ليس لديك صلاحية تثبيت الرسائل.';
+      case 'MESSAGE_NOT_FOUND':
+        return 'الرسالة غير موجودة أو لا يمكنك الوصول إليها.';
       case 'INVALID_INPUT':
         return 'تحقق من البيانات المدخلة.';
       default:
