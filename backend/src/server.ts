@@ -291,6 +291,77 @@ app.post('/api/groups/:id/join', authenticate, asyncRoute(async (req, res) => {
   return res.json({ success: true, conversationId });
 }));
 
+
+app.post('/api/groups/:id/request', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const group = await prisma.conversation.findFirst({
+    where: { id: conversationId, type: 'GROUP', isPublic: false, isActive: true },
+    select: { id: true }
+  });
+  if (!group) return res.status(404).json({ error: 'PRIVATE_GROUP_NOT_FOUND' });
+  const member = await prisma.conversationMember.findUnique({
+    where: { conversationId_userId: { conversationId, userId: req.auth!.userId } }
+  });
+  if (member?.leftAt === null) return res.status(409).json({ error: 'ALREADY_MEMBER' });
+  const previous = await prisma.groupJoinRequest.findUnique({
+    where: { conversationId_userId: { conversationId, userId: req.auth!.userId } }
+  });
+  if (previous?.status === 'PENDING') return res.status(409).json({ error: 'JOIN_REQUEST_PENDING' });
+  const request = await prisma.groupJoinRequest.upsert({
+    where: { conversationId_userId: { conversationId, userId: req.auth!.userId } },
+    create: { conversationId, userId: req.auth!.userId },
+    update: { status: 'PENDING', createdAt: new Date() },
+    select: { id: true, status: true, createdAt: true }
+  });
+  return res.status(201).json({ request });
+}));
+
+app.get('/api/conversations/:id/join-requests', authenticate, asyncRoute(async (req, res) => {
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const requests = await prisma.groupJoinRequest.findMany({
+    where: { conversationId, status: 'PENDING' },
+    orderBy: { createdAt: 'asc' },
+    include: { user: { select: { id: true, publicId: true, displayName: true } } }
+  });
+  return res.json({ requests: requests.map(r => ({
+    id: r.id, userId: r.user.id, publicId: r.user.publicId,
+    displayName: r.user.displayName, createdAt: r.createdAt
+  })) });
+}));
+
+app.patch('/api/conversations/:id/join-requests/:requestId', authenticate, asyncRoute(async (req, res) => {
+  const parsed = z.object({ decision: z.enum(['APPROVE', 'REJECT']) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const conversationId = String(req.params.id);
+  const access = await groupMembership(conversationId, req.auth!.userId);
+  if ('error' in access) return res.status(access.error === 'NOT_A_MEMBER' ? 403 : 404).json({ error: access.error });
+  if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
+  const request = await prisma.groupJoinRequest.findFirst({
+    where: { id: String(req.params.requestId), conversationId, status: 'PENDING' }
+  });
+  if (!request) return res.status(404).json({ error: 'JOIN_REQUEST_NOT_FOUND' });
+  if (parsed.data.decision === 'REJECT') {
+    await prisma.groupJoinRequest.update({ where: { id: request.id }, data: { status: 'REJECTED' } });
+    return res.json({ success: true, status: 'REJECTED' });
+  }
+  const existing = await prisma.conversationMember.findUnique({
+    where: { conversationId_userId: { conversationId, userId: request.userId } }
+  });
+  if (existing) {
+    await prisma.conversationMember.update({
+      where: { id: existing.id },
+      data: { joinedAt: new Date(), leftAt: null, role: 'MEMBER', isMuted: false, canPin: false }
+    });
+  } else {
+    await prisma.conversationMember.create({ data: { conversationId, userId: request.userId, role: 'MEMBER' } });
+  }
+  await prisma.groupJoinRequest.update({ where: { id: request.id }, data: { status: 'APPROVED' } });
+  return res.json({ success: true, status: 'APPROVED' });
+}));
+
 app.post('/api/conversations/:id/members', authenticate, asyncRoute(async (req, res) => {
   const parsed = z.object({ publicId: z.string().regex(/^\d{3}$/) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
