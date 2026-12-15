@@ -109,6 +109,8 @@ class AuthService {
         return 'طلب الانضمام غير موجود أو تمت معالجته.';
       case 'PTT_DISABLED': return 'ميزة اضغط وتحدث معطلة حالياً.';
       case 'PTT_BUSY': return 'الميكروفون مشغول حالياً، انتظر دورك.';
+      case 'PTT_MUTED': return 'تم كتمك من استخدام ميزة اضغط وتحدث في هذه المجموعة.';
+      case 'PTT_TEMPORARILY_BLOCKED': return 'تم منعك مؤقتاً من طلب الميكروفون في هذه المجموعة.';
       case 'PTT_REQUEST_NOT_FOUND': return 'طلب التحدث غير موجود أو تمت معالجته.';
       case 'INVITE_NOT_FOUND':
         return 'رابط الدعوة غير صالح أو تم إلغاؤه.';
