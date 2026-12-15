@@ -1,0 +1,346 @@
+import 'package:flutter/material.dart';
+import '../services/auth_service.dart';
+
+typedef SessionCallback = void Function(AuthSession session);
+
+class WelcomeScreen extends StatelessWidget {
+  const WelcomeScreen({super.key, required this.onAuthenticated});
+  final SessionCallback onAuthenticated;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(child: Center(child: SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: Column(
+        children: [
+          const SizedBox(height: 30),
+          Icon(Icons.forum_rounded, size: 76, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(height: 18),
+          Text('استراحتي', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold)),
+          const Text('مساحتك للتواصل والمحادثات الجماعية'),
+          const SizedBox(height: 32),
+          _MenuButton(icon: Icons.login, title: 'تسجيل الدخول', subtitle: 'ادخل بمعرفك الرقمي أو اسم المدير',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LoginScreen(onAuthenticated: onAuthenticated)))),
+          _MenuButton(icon: Icons.person_add_alt_1, title: 'إنشاء حساب جديد', subtitle: 'انضم دون الحاجة إلى رقم هاتف',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RegisterScreen()))),
+          _MenuButton(icon: Icons.lock_reset, title: 'نسيت كلمة المرور؟', subtitle: 'استعد حسابك بسؤال الأمان',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RecoveryScreen()))),
+          const SizedBox(height: 20),
+          Text('نسخة التطوير الأولى', style: Theme.of(context).textTheme.labelSmall),
+        ],
+      )),
+    ))),
+  );
+}
+
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key, required this.onAuthenticated});
+  final SessionCallback onAuthenticated;
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final _form = GlobalKey<FormState>();
+  final _username = TextEditingController();
+  final _password = TextEditingController();
+  bool _busy = false, _hide = true;
+  String? _error;
+
+  @override
+  void dispose() { _username.dispose(); _password.dispose(); super.dispose(); }
+
+  Future<void> _submit() async {
+    if (!_form.currentState!.validate()) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      final session = await AuthService().login(_username.text, _password.text);
+      if (!mounted) return;
+      if (session.mustChangePassword) {
+        final ok = await Navigator.push<bool>(context, MaterialPageRoute(
+          builder: (_) => ChangePasswordScreen(session: session, initialPassword: _password.text)));
+        if (ok != true || !mounted) return;
+        widget.onAuthenticated(AuthSession(token: session.token, username: session.username,
+          displayName: session.displayName, role: session.role, publicId: session.publicId, mustChangePassword: false));
+      } else {
+        widget.onAuthenticated(session);
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  @override
+  Widget build(BuildContext context) => _AuthPage(title: 'تسجيل الدخول', child: Form(
+    key: _form,
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextFormField(controller: _username, decoration: const InputDecoration(labelText: 'المعرف الرقمي أو اسم المستخدم', prefixIcon: Icon(Icons.badge_outlined)),
+        validator: (v) => v == null || v.trim().isEmpty ? 'أدخل المعرف أو اسم المستخدم' : null),
+      const SizedBox(height: 14),
+      TextFormField(controller: _password, obscureText: _hide, decoration: InputDecoration(labelText: 'كلمة المرور',
+        prefixIcon: const Icon(Icons.lock_outline), suffixIcon: IconButton(onPressed: () => setState(() => _hide = !_hide), icon: Icon(_hide ? Icons.visibility : Icons.visibility_off))),
+        validator: (v) => v == null || v.isEmpty ? 'أدخل كلمة المرور' : null,
+        onFieldSubmitted: (_) => _submit()),
+      if (_error != null) _ErrorText(_error!),
+      const SizedBox(height: 20),
+      FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? 'جارٍ الدخول...' : 'دخول')),
+      TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RecoveryScreen())), child: const Text('نسيت كلمة المرور؟')),
+    ]),
+  ));
+}
+
+class RegisterScreen extends StatefulWidget {
+  const RegisterScreen({super.key});
+  @override
+  State<RegisterScreen> createState() => _RegisterScreenState();
+}
+
+class _RegisterScreenState extends State<RegisterScreen> {
+  final _form = GlobalKey<FormState>();
+  final _id = TextEditingController(), _name = TextEditingController(), _password = TextEditingController();
+  final _question = TextEditingController(text: 'ما اسم مدرستك الأولى؟'), _answer = TextEditingController();
+  bool _busy = false;
+  String? _error;
+  @override
+  void dispose() { _id.dispose(); _name.dispose(); _password.dispose(); _question.dispose(); _answer.dispose(); super.dispose(); }
+
+  Future<void> _submit() async {
+    if (!_form.currentState!.validate()) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      await AuthService().register(publicId: _id.text.trim(), displayName: _name.text.trim(),
+        password: _password.text, securityQuestion: _question.text.trim(), securityAnswer: _answer.text.trim());
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إنشاء الحساب. يمكنك تسجيل الدخول الآن.')));
+      Navigator.pop(context);
+    } on ApiException catch (e) { if (mounted) setState(() => _error = e.message); }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  @override
+  Widget build(BuildContext context) => _AuthPage(title: 'إنشاء حساب جديد', child: Form(
+    key: _form,
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextFormField(controller: _id, maxLength: 3, keyboardType: TextInputType.number,
+        decoration: const InputDecoration(labelText: 'المعرف الرقمي (3 أرقام)', prefixIcon: Icon(Icons.numbers)),
+        validator: (v) => v == null || !RegExp(r'^\d{3}$').hasMatch(v.trim()) ? 'المعرف يجب أن يتكون من ثلاثة أرقام' : null),
+      TextFormField(controller: _name, maxLength: 40, decoration: const InputDecoration(labelText: 'اسم العرض', prefixIcon: Icon(Icons.person_outline)),
+        validator: (v) => v == null || v.trim().isEmpty ? 'أدخل اسم العرض' : null),
+      TextFormField(controller: _password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور', prefixIcon: Icon(Icons.lock_outline)),
+        validator: (v) => v == null || v.length < 8 ? 'كلمة المرور يجب ألا تقل عن 8 أحرف' : null),
+      TextFormField(controller: _question, decoration: const InputDecoration(labelText: 'سؤال الأمان', prefixIcon: Icon(Icons.help_outline)),
+        validator: (v) => v == null || v.trim().length < 5 ? 'أدخل سؤال أمان واضحاً' : null),
+      TextFormField(controller: _answer, decoration: const InputDecoration(labelText: 'إجابة سؤال الأمان', prefixIcon: Icon(Icons.key_outlined)),
+        validator: (v) => v == null || v.trim().length < 2 ? 'أدخل إجابة سؤال الأمان' : null),
+      if (_error != null) _ErrorText(_error!),
+      const SizedBox(height: 18),
+      FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? 'جارٍ إنشاء الحساب...' : 'إنشاء الحساب')),
+      const SizedBox(height: 8),
+      const Text('احتفظ بإجابة سؤال الأمان؛ ستحتاج إليها عند استعادة حسابك.'),
+    ]),
+  ));
+}
+
+class RecoveryScreen extends StatefulWidget {
+  const RecoveryScreen({super.key});
+  @override
+  State<RecoveryScreen> createState() => _RecoveryScreenState();
+}
+
+class _RecoveryScreenState extends State<RecoveryScreen> {
+  final _id = TextEditingController(), _answer = TextEditingController(), _password = TextEditingController();
+  String? _question, _error;
+  bool _busy = false;
+  @override
+  void dispose() { _id.dispose(); _answer.dispose(); _password.dispose(); super.dispose(); }
+
+  Future<void> _loadQuestion() async {
+    if (!RegExp(r'^\d{3}$').hasMatch(_id.text.trim())) { setState(() => _error = 'أدخل المعرف المكوّن من ثلاثة أرقام.'); return; }
+    setState(() { _busy = true; _error = null; });
+    try {
+      final q = await AuthService().recoveryQuestion(_id.text.trim());
+      if (mounted) setState(() => _question = q);
+    } on ApiException catch (e) { if (mounted) setState(() => _error = e.message); }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  Future<void> _recover() async {
+    if (_answer.text.trim().length < 2 || _password.text.length < 10) {
+      setState(() => _error = 'أدخل الإجابة وكلمة مرور جديدة من 10 أحرف على الأقل.'); return;
+    }
+    setState(() { _busy = true; _error = null; });
+    try {
+      await AuthService().recover(publicId: _id.text.trim(), securityAnswer: _answer.text.trim(), newPassword: _password.text);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تغيير كلمة المرور. يمكنك تسجيل الدخول.')));
+      Navigator.pop(context);
+    } on ApiException catch (e) { if (mounted) setState(() => _error = e.message); }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  @override
+  Widget build(BuildContext context) => _AuthPage(title: 'استعادة الحساب', child: Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextField(controller: _id, maxLength: 3, keyboardType: TextInputType.number,
+        decoration: const InputDecoration(labelText: 'المعرف الرقمي', prefixIcon: Icon(Icons.badge_outlined))),
+      if (_question == null)
+        FilledButton(onPressed: _busy ? null : _loadQuestion, child: Text(_busy ? 'جارٍ التحقق...' : 'عرض سؤال الأمان'))
+      else ...[
+        Card(child: Padding(padding: const EdgeInsets.all(14), child: Text(_question!, style: const TextStyle(fontWeight: FontWeight.bold)))),
+        TextField(controller: _answer, decoration: const InputDecoration(labelText: 'إجابة سؤال الأمان')),
+        TextField(controller: _password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة')),
+        const SizedBox(height: 16),
+        FilledButton(onPressed: _busy ? null : _recover, child: Text(_busy ? 'جارٍ الاستعادة...' : 'تعيين كلمة المرور')),
+      ],
+      if (_error != null) _ErrorText(_error!),
+    ],
+  ));
+}
+
+class ChangePasswordScreen extends StatefulWidget {
+  const ChangePasswordScreen({super.key, required this.session, required this.initialPassword});
+  final AuthSession session;
+  final String initialPassword;
+  @override
+  State<ChangePasswordScreen> createState() => _ChangePasswordScreenState();
+}
+
+class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
+  late final _current = TextEditingController(text: widget.initialPassword);
+  final _next = TextEditingController(), _confirm = TextEditingController();
+  String? _error;
+  bool _busy = false;
+  @override
+  void dispose() { _current.dispose(); _next.dispose(); _confirm.dispose(); super.dispose(); }
+
+  Future<void> _submit() async {
+    if (_next.text.length < 10 || _next.text != _confirm.text) {
+      setState(() => _error = 'كلمة المرور الجديدة يجب أن تكون 10 أحرف على الأقل وأن تتطابق مع التأكيد.'); return;
+    }
+    setState(() { _busy = true; _error = null; });
+    try {
+      await AuthService().changePassword(token: widget.session.token, currentPassword: _current.text, newPassword: _next.text);
+      if (mounted) Navigator.pop(context, true);
+    } on ApiException catch (e) { if (mounted) setState(() => _error = e.message); }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !widget.session.mustChangePassword,
+    child: _AuthPage(title: 'تغيير كلمة المرور', child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (widget.session.mustChangePassword) const Text('يجب تغيير كلمة المرور المؤقتة قبل استخدام حساب المدير.'),
+        TextField(controller: _current, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
+        TextField(controller: _next, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة')),
+        TextField(controller: _confirm, obscureText: true, decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور الجديدة')),
+        if (_error != null) _ErrorText(_error!),
+        const SizedBox(height: 18),
+        FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? 'جارٍ الحفظ...' : 'حفظ كلمة المرور')),
+      ],
+    )),
+  );
+}
+
+class MemberHomeScreen extends StatelessWidget {
+  const MemberHomeScreen({super.key, required this.session, required this.onLogout});
+  final AuthSession session;
+  final VoidCallback onLogout;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('استراحتي'), actions: [IconButton(onPressed: onLogout, icon: const Icon(Icons.logout))]),
+    body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Icon(Icons.forum_outlined, size: 60),
+      const SizedBox(height: 12),
+      Text('مرحباً ${session.displayName}', style: Theme.of(context).textTheme.titleLarge),
+      Text('معرفك: ${session.publicId ?? ''}'),
+      const SizedBox(height: 10),
+      const Text('ستظهر محادثاتك ومجموعاتك هنا في المرحلة التالية.'),
+    ])),
+  );
+}
+
+class AdminDashboard extends StatefulWidget {
+  const AdminDashboard({super.key, required this.session, required this.onLogout});
+  final AuthSession session;
+  final VoidCallback onLogout;
+  @override
+  State<AdminDashboard> createState() => _AdminDashboardState();
+}
+
+class _AdminDashboardState extends State<AdminDashboard> {
+  Map<String, dynamic>? _data;
+  String? _error;
+  @override
+  void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    try {
+      final result = await AuthService().adminOverview(widget.session.token);
+      if (mounted) setState(() => _data = result);
+    } on ApiException catch (e) { if (mounted) setState(() => _error = e.message); }
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('لوحة إدارة استراحتي'), actions: [IconButton(onPressed: widget.onLogout, icon: const Icon(Icons.logout))]),
+    body: ListView(padding: const EdgeInsets.all(20), children: [
+      Card(child: ListTile(leading: const CircleAvatar(child: Icon(Icons.admin_panel_settings)), title: const Text('مدير التطبيق'), subtitle: Text(widget.session.username))),
+      if (_data != null) ...[
+        _StatCard(label: 'إجمالي الحسابات', value: '${_data!['users'] ?? 0}', icon: Icons.people_outline),
+        _StatCard(label: 'الحسابات النشطة', value: '${_data!['activeUsers'] ?? 0}', icon: Icons.verified_user_outlined),
+      ] else if (_error != null) Text(_error!) else const Center(child: CircularProgressIndicator()),
+      const Padding(padding: EdgeInsets.only(top: 16), child: Text('ستضاف إدارة المستخدمين والمجموعات والبلاغات وإعدادات النظام في المراحل التالية.')),
+    ]),
+  );
+}
+
+class _AuthPage extends StatelessWidget {
+  const _AuthPage({required this.title, required this.child});
+  final String title;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(title)),
+    body: SafeArea(child: Center(child: SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460),
+        child: Card(child: Padding(padding: const EdgeInsets.all(20), child: child))),
+    ))),
+  );
+}
+
+class _MenuButton extends StatelessWidget {
+  const _MenuButton({required this.icon, required this.title, required this.subtitle, required this.onTap});
+  final IconData icon;
+  final String title, subtitle;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Card(child: ListTile(
+    leading: CircleAvatar(child: Icon(icon)),
+    title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+    subtitle: Text(subtitle),
+    trailing: const Icon(Icons.chevron_left),
+    onTap: onTap,
+  ));
+}
+
+class _ErrorText extends StatelessWidget {
+  const _ErrorText(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: Text(text, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+  );
+}
+
+class _StatCard extends StatelessWidget {
+  const _StatCard({required this.label, required this.value, required this.icon});
+  final String label, value;
+  final IconData icon;
+  @override
+  Widget build(BuildContext context) => Card(child: ListTile(
+    leading: CircleAvatar(child: Icon(icon)),
+    title: Text(label),
+    trailing: Text(value, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+  ));
+}
