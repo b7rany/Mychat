@@ -8,6 +8,8 @@ on:
       - "lib/**"
       - "test/**"
       - "pubspec.yaml"
+      - "backend/**"
+      - "docs/**"
       - ".github/workflows/build-apk.yml"
 
 permissions:
