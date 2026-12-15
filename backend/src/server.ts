@@ -1051,6 +1051,32 @@ app.post('/api/conversations/:id/messages', authenticate, asyncRoute(async (req,
   return res.status(201).json({ message });
 }));
 
+app.get('/api/notifications/mentions', authenticate, asyncRoute(async (req, res) => {
+  const mentions = await prisma.messageMention.findMany({
+    where: { mentionedUserId: req.auth!.userId },
+    orderBy: { createdAt: 'desc' }, take: 100,
+    include: { message: { include: {
+      sender: { select: { id: true, displayName: true, publicId: true } },
+      conversation: { select: { id: true, title: true, type: true } }
+    } } }
+  });
+  return res.json({ mentions });
+}));
+
+app.patch('/api/notifications/mentions/:id/read', authenticate, asyncRoute(async (req, res) => {
+  const result = await prisma.messageMention.updateMany({
+    where: { id: String(req.params.id), mentionedUserId: req.auth!.userId, readAt: null },
+    data: { readAt: new Date() }
+  });
+  if (!result.count) {
+    const existing = await prisma.messageMention.findFirst({
+      where: { id: String(req.params.id), mentionedUserId: req.auth!.userId }, select: { id: true }
+    });
+    if (!existing) return res.status(404).json({ error: 'NOTIFICATION_NOT_FOUND' });
+  }
+  return res.json({ success: true });
+}));
+
 app.post('/api/conversations/:id/read', authenticate, asyncRoute(async (req, res) => {
   const parsed = z.object({ messageIds: z.array(z.string().min(1)).max(100) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
