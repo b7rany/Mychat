@@ -233,6 +233,11 @@ model GlobalFeatureSetting {
   liveBroadcastEnabled Boolean @default(true)
   screenSharingEnabled Boolean @default(true)
   messageRetentionDays Int @default(0)
+  appVersionName String @default("0.1.0")
+  appVersionCode Int @default(1)
+  appDownloadUrl String @default("")
+  appChangelog String @default("")
+  forceUpdate Boolean @default(false)
   updatedAt           DateTime @updatedAt
 }
 
