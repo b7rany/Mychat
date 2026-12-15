@@ -73,10 +73,24 @@ function reviveBackupDates(value: any): any {
 
 async function restoreDatabaseBackup(filename: string) {
   const fullPath = path.join(backupDir, filename);
-  const snapshot = JSON.parse(gunzipSync(readFileSync(fullPath)).toString('utf8')) as { version: number; tables: Record<string, any[]> };
-  if (snapshot.version !== 1 || !snapshot.tables) throw new Error('INVALID_BACKUP');
-  const t = snapshot.tables;
-  const data = (key: string) => reviveBackupDates(t[key] ?? []);
+  const snapshot = JSON.parse(gunzipSync(readFileSync(fullPath)).toString('utf8')) as {
+    version: number; createdAt: string; tables: Record<string, unknown>
+  };
+  const requiredTables = [
+    'users', 'conversations', 'globalFeatureSettings', 'conversationMembers', 'messages',
+    'messageReads', 'pinnedMessages', 'polls', 'pollOptions', 'pollVotes', 'pttRequests',
+    'liveBroadcasts', 'broadcastSpeakerRequests', 'groupJoinRequests', 'groupInvites',
+    'userBlocks', 'userReports', 'adminUserActions', 'supportTickets', 'supportMessages',
+    'announcements', 'messageMentions'
+  ];
+  if (snapshot.version !== 1 || !snapshot.tables || !Number.isFinite(Date.parse(snapshot.createdAt)) ||
+      requiredTables.some(key => !Array.isArray(snapshot.tables[key]))) {
+    throw new Error('INVALID_BACKUP');
+  }
+  const mediaBackup = path.join(backupDir, filename + '.media');
+  if (!existsSync(mediaBackup) || !statSync(mediaBackup).isDirectory()) throw new Error('BACKUP_MEDIA_MISSING');
+  const t = snapshot.tables as Record<string, any[]>;
+  const data = (key: string) => reviveBackupDates(t[key]);
   await prisma.$transaction(async tx => {
     await tx.messageMention.deleteMany();
     await tx.messageRead.deleteMany();
@@ -124,8 +138,7 @@ async function restoreDatabaseBackup(filename: string) {
     await insert(tx.announcement, 'announcements');
     await insert(tx.messageMention, 'messageMentions');
   }, { timeout: 120000 });
-  const mediaBackup = path.join(backupDir, filename + '.media');
-  if (existsSync(mediaBackup)) cpSync(mediaBackup, mediaDir, { recursive: true, force: true });
+  cpSync(mediaBackup, mediaDir, { recursive: true, force: true });
 }
 
 const mediaUpload = multer({
