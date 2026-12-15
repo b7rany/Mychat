@@ -121,6 +121,16 @@ class AuthService {
         return 'ليس لديك صلاحية تثبيت الرسائل.';
       case 'MESSAGE_NOT_FOUND':
         return 'الرسالة غير موجودة أو لا يمكنك الوصول إليها.';
+      case 'POLL_CREATOR_OWNER_ONLY':
+        return 'إنشاء الاستطلاع متاح لمدير المجموعة فقط.';
+      case 'INVALID_POLL':
+        return 'تحقق من سؤال الاستطلاع والخيارات (من خيارين إلى 8 خيارات).';
+      case 'POLL_ALREADY_VOTED':
+        return 'لقد صوّت في هذا الاستطلاع مسبقاً.';
+      case 'POLL_NOT_FOUND':
+        return 'الاستطلاع غير موجود أو لا يمكنك الوصول إليه.';
+      case 'INVALID_POLL_OPTION':
+        return 'الخيار المحدد غير صالح.';
       case 'INVALID_INPUT':
         return 'تحقق من البيانات المدخلة.';
       default:
@@ -262,6 +272,19 @@ class AuthService {
 
   Future<void> removeGroupMember(String token, String conversationId, String userId) async {
     await _authorizedDelete('/api/conversations/$conversationId/members/$userId', token);
+  }
+
+  Future<List<dynamic>> polls(String token, String conversationId) async =>
+      (await _authorizedGet('/api/conversations/$conversationId/polls', token))['polls'] as List<dynamic>;
+
+  Future<void> createPoll(String token, String conversationId, String question, List<String> options) async {
+    await _authorizedPost('/api/conversations/$conversationId/polls', token,
+      {'question': question, 'options': options});
+  }
+
+  Future<void> votePoll(String token, String conversationId, String pollId, String optionId) async {
+    await _authorizedPost('/api/conversations/$conversationId/polls/$pollId/vote', token,
+      {'optionId': optionId});
   }
 
   Future<List<dynamic>> pinnedMessages(String token, String conversationId) async =>
