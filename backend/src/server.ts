@@ -1874,6 +1874,35 @@ app.patch('/api/admin/features', authenticate, asyncRoute(async (req, res) => {
   return res.json({ success: true, audioMessagesEnabled: setting.audioMessagesEnabled });
 }));
 
+app.get('/api/admin/reports', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+  const reports = await prisma.userReport.findMany({
+    where: status && ['NEW', 'IN_REVIEW', 'RESOLVED', 'CLOSED'].includes(status) ? { status } : {},
+    orderBy: { createdAt: 'desc' },
+    take: 100,
+    include: {
+      reporter: { select: { id: true, publicId: true, displayName: true } },
+      targetUser: { select: { id: true, publicId: true, displayName: true, isActive: true } },
+      message: { select: { id: true, content: true, createdAt: true } },
+      conversation: { select: { id: true, title: true, type: true } }
+    }
+  });
+  return res.json({ reports });
+}));
+
+app.patch('/api/admin/reports/:id', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const parsed = z.object({ status: z.enum(['NEW', 'IN_REVIEW', 'RESOLVED', 'CLOSED']) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const report = await prisma.userReport.update({
+    where: { id: String(req.params.id) },
+    data: { status: parsed.data.status },
+    select: { id: true, status: true, updatedAt: true }
+  });
+  return res.json({ report });
+}));
+
 app.get('/api/admin/overview', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   const [users, activeUsers] = await Promise.all([
