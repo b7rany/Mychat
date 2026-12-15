@@ -45,6 +45,10 @@ model User {
   role                  UserRole @default(MEMBER)
   forcePasswordChange   Boolean  @default(false)
   isActive              Boolean  @default(true)
+  isWriteRestricted     Boolean  @default(false)
+  warningCount          Int      @default(0)
+  adminActionsTaken     AdminUserAction[] @relation("AdminActionActor")
+  adminActionsReceived  AdminUserAction[] @relation("AdminActionTarget")
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
@@ -327,4 +331,18 @@ model UserReport {
   @@index([status, createdAt])
   @@index([targetUserId, createdAt])
   @@index([reporterId, createdAt])
+}
+
+
+model AdminUserAction {
+  id          String   @id @default(cuid())
+  adminId     String
+  targetId    String
+  action      String
+  note        String   @default("")
+  createdAt   DateTime @default(now())
+  admin       User     @relation("AdminActionActor", fields: [adminId], references: [id], onDelete: Cascade)
+  target      User     @relation("AdminActionTarget", fields: [targetId], references: [id], onDelete: Cascade)
+  @@index([targetId, createdAt])
+  @@index([adminId, createdAt])
 }
