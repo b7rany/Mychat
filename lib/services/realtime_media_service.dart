@@ -9,6 +9,8 @@ class RealtimeMediaService {
   MediaStream? _localStream;
   final Map<String, RTCPeerConnection> _peers = {};
   final Map<String, MediaStream> _remoteStreams = {};
+  final Map<String, List<RTCIceCandidate>> _pendingCandidates = {};
+  final Set<String> _remoteDescriptionReady = {};
   String? _conversationId;
   String? _mode;
   String? _userId;
@@ -114,17 +116,26 @@ class RealtimeMediaService {
         if (type == 'OFFER') {
           await peer.setRemoteDescription(RTCSessionDescription(
             data['sdp']?.toString(), data['type']?.toString()));
+          _remoteDescriptionReady.add(from);
+          await _flushCandidates(from, peer);
           final answer = await peer.createAnswer();
           await peer.setLocalDescription(answer);
           _sendSignal(from, 'ANSWER', answer.toMap());
         } else if (type == 'ANSWER') {
           await peer.setRemoteDescription(RTCSessionDescription(
             data['sdp']?.toString(), data['type']?.toString()));
+          _remoteDescriptionReady.add(from);
+          await _flushCandidates(from, peer);
         } else if (type == 'ICE') {
-          await peer.addCandidate(RTCIceCandidate(
+          final candidate = RTCIceCandidate(
             data['candidate']?.toString(),
             data['sdpMid']?.toString(),
-            (data['sdpMLineIndex'] as num?)?.toInt()));
+            (data['sdpMLineIndex'] as num?)?.toInt());
+          if (_remoteDescriptionReady.contains(from)) {
+            await peer.addCandidate(candidate);
+          } else {
+            (_pendingCandidates[from] ??= []).add(candidate);
+          }
         }
       } catch (error) {
         onError('RTC_SIGNAL_ERROR: $error');
@@ -169,6 +180,13 @@ class RealtimeMediaService {
       onRemoteStream(peerId, event.streams.first);
     };
     return peer;
+  }
+
+  Future<void> _flushCandidates(String peerId, RTCPeerConnection peer) async {
+    final queued = _pendingCandidates.remove(peerId) ?? const <RTCIceCandidate>[];
+    for (final candidate in queued) {
+      await peer.addCandidate(candidate);
+    }
   }
 
   Future<void> _createOffer(
@@ -226,6 +244,8 @@ class RealtimeMediaService {
 
   Future<void> _closePeer(String peerId) async {
     final peer = _peers.remove(peerId);
+    _pendingCandidates.remove(peerId);
+    _remoteDescriptionReady.remove(peerId);
     if (peer != null) await peer.close();
     final stream = _remoteStreams.remove(peerId);
     if (stream != null) await stream.dispose();
