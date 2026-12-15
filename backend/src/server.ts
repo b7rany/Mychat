@@ -243,10 +243,16 @@ io.on('connection', (socket) => {
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } });
     socket.to(room).emit('typing:update', { conversationId, userId, displayName: user?.displayName ?? '', typing: true });
   });
-  socket.on('typing:stop', (conversationId: unknown) => {
+  socket.on('typing:stop', async (conversationId: unknown) => {
     if (typeof conversationId !== 'string') return;
     const room = `conversation:${conversationId}`;
-    if (socket.rooms.has(room)) socket.to(room).emit('typing:update', { conversationId, userId, typing: false });
+    if (!socket.rooms.has(room)) return;
+    const membership = await activeMembership(conversationId, userId);
+    if (!membership || await privateConversationBlocked(conversationId, userId)) {
+      await socket.leave(room);
+      return;
+    }
+    socket.to(room).emit('typing:update', { conversationId, userId, typing: false });
   });
   socket.on('rtc:join', async (raw: unknown, acknowledge?: (result: unknown) => void) => {
     const parsed = z.object({
@@ -403,11 +409,13 @@ io.on('connection', (socket) => {
     await socket.leave(room);
     socket.to(room).emit('rtc:peer-left', { userId });
     if (mode === 'SCREEN' && conversationId) {
-      await prisma.liveBroadcast.updateMany({
+      const released = await prisma.liveBroadcast.updateMany({
         where: { conversationId, isActive: true, screenSharerId: userId },
         data: { screenSharerId: null }
       });
-      io.to(`conversation:${conversationId}`).emit('broadcast:screen-sharer', { userId: null });
+      if (released.count > 0) {
+        io.to(`conversation:${conversationId}`).emit('broadcast:screen-sharer', { userId: null });
+      }
     }
     socket.data.rtcRoom = undefined;
     socket.data.rtcMode = undefined;
@@ -420,11 +428,13 @@ io.on('connection', (socket) => {
     const rtcConversationId = socket.data.rtcConversationId as string | undefined;
     if (rtcRoom && socket.rooms.has(rtcRoom)) socket.to(rtcRoom).emit('rtc:peer-left', { userId });
     if (rtcMode === 'SCREEN' && rtcConversationId) {
-      await prisma.liveBroadcast.updateMany({
+      const released = await prisma.liveBroadcast.updateMany({
         where: { conversationId: rtcConversationId, isActive: true, screenSharerId: userId },
         data: { screenSharerId: null }
       });
-      io.to(`conversation:${rtcConversationId}`).emit('broadcast:screen-sharer', { userId: null });
+      if (released.count > 0) {
+        io.to(`conversation:${rtcConversationId}`).emit('broadcast:screen-sharer', { userId: null });
+      }
     }
     const otherSession = [...io.sockets.sockets.values()].some(other => other.id !== socket.id && other.data.userId === userId);
     if (!otherSession) {
