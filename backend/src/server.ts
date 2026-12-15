@@ -791,18 +791,104 @@ app.post('/api/me/delete', authenticate, asyncRoute(async (req, res) => {
   if (!user || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) {
     return res.status(401).json({ error: 'CURRENT_PASSWORD_INCORRECT' });
   }
-  const [sentMessages, createdPolls, ownedGroups] = await Promise.all([
-    prisma.message.count({ where: { senderId: user.id } }),
-    prisma.poll.count({ where: { createdById: user.id } }),
-    prisma.conversation.count({ where: { createdById: user.id, type: 'GROUP' } })
-  ]);
-  // Keep historical messages, polls and group ownership intact until the product's
-  // account-deletion data-retention policy is explicitly defined.
-  if (sentMessages > 0 || createdPolls > 0 || ownedGroups > 0) {
-    return res.status(409).json({ error: 'ACCOUNT_HISTORY_POLICY_REQUIRED' });
+
+  // Preserve conversation history while permanently removing the account's
+  // credentials and profile data. Messages and polls remain attributed to a
+  // neutral deleted-account identity; personal activity and tokens are erased.
+  const now = new Date();
+  const replacementPasswordHash = await bcrypt.hash(randomBytes(48).toString('hex'), 12);
+  const activeMemberships = await prisma.conversationMember.findMany({
+    where: { userId: user.id, leftAt: null },
+    select: { conversationId: true }
+  });
+  const ownedGroups = await prisma.conversation.findMany({
+    where: { createdById: user.id, type: 'GROUP' },
+    select: { id: true }
+  });
+
+  await prisma.$transaction(async tx => {
+    for (const group of ownedGroups) {
+      const successor = await tx.conversationMember.findFirst({
+        where: { conversationId: group.id, userId: { not: user.id }, leftAt: null },
+        orderBy: { joinedAt: 'asc' },
+        select: { userId: true }
+      });
+      if (successor) {
+        await tx.conversationMember.updateMany({
+          where: { conversationId: group.id, role: 'OWNER', userId: { not: successor.userId } },
+          data: { role: 'MEMBER' }
+        });
+        await tx.conversationMember.update({
+          where: { conversationId_userId: { conversationId: group.id, userId: successor.userId } },
+          data: { role: 'OWNER' }
+        });
+        await tx.conversation.update({
+          where: { id: group.id },
+          data: { createdById: successor.userId }
+        });
+      } else {
+        // An ownerless group is closed instead of being left operational without an owner.
+        await tx.conversation.update({
+          where: { id: group.id },
+          data: { isActive: false }
+        });
+      }
+    }
+
+    await tx.conversationMember.updateMany({
+      where: { userId: user.id, leftAt: null },
+      data: { leftAt: now, role: 'MEMBER', canPin: false, canPttDirectly: false, pttMuted: true }
+    });
+    await tx.devicePushToken.deleteMany({ where: { userId: user.id } });
+    await tx.userBlock.deleteMany({
+      where: { OR: [{ blockerId: user.id }, { blockedId: user.id }] }
+    });
+    await tx.messageRead.deleteMany({ where: { userId: user.id } });
+    await tx.pollVote.deleteMany({ where: { userId: user.id } });
+    await tx.messageMention.deleteMany({ where: { mentionedUserId: user.id } });
+    await tx.pinnedMessage.deleteMany({ where: { pinnedByUserId: user.id } });
+    await tx.groupJoinRequest.deleteMany({ where: { userId: user.id } });
+    await tx.broadcastSpeakerRequest.deleteMany({ where: { userId: user.id } });
+    await tx.supportTicket.deleteMany({ where: { userId: user.id } });
+    await tx.supportMessage.deleteMany({ where: { senderId: user.id } });
+    await tx.userReport.deleteMany({
+      where: { OR: [{ reporterId: user.id }, { targetUserId: user.id }] }
+    });
+    await tx.adminUserAction.deleteMany({
+      where: { OR: [{ adminId: user.id }, { targetId: user.id }] }
+    });
+    await tx.announcement.updateMany({
+      where: { createdById: user.id },
+      data: { isActive: false }
+    });
+    await tx.user.update({
+      where: { id: user.id },
+      data: {
+        publicId: null,
+        username: `deleted_${user.id}`,
+        displayName: 'حساب محذوف',
+        profileEmoji: '👤',
+        bio: '',
+        passwordHash: replacementPasswordHash,
+        securityQuestion: null,
+        securityAnswerHash: null,
+        role: 'MEMBER',
+        forcePasswordChange: true,
+        isActive: false,
+        isWriteRestricted: false,
+        warningCount: 0,
+        lastSeenAt: now
+      }
+    });
+  });
+
+  for (const membership of activeMemberships) {
+    await evictUserFromConversation(membership.conversationId, user.id);
   }
-  await prisma.user.delete({ where: { id: user.id } });
-  return res.json({ success: true });
+  for (const client of io.sockets.sockets.values()) {
+    if (client.data.userId === user.id) client.disconnect(true);
+  }
+  return res.json({ success: true, historyPreserved: true });
 }));
 
 app.post('/api/auth/change-password', authenticate, asyncRoute(async (req, res) => {
