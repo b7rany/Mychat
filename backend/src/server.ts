@@ -58,10 +58,19 @@ io.use((socket, next) => {
 });
 async function evictUserFromConversation(conversationId: string, userId: string) {
   const room = `conversation:${conversationId}`;
-  const socketIds = [...(io.sockets.adapter.rooms.get(room) ?? [])];
-  for (const socketId of socketIds) {
-    const client = io.sockets.sockets.get(socketId);
-    if (client?.data.userId === userId) await client.leave(room);
+  for (const client of io.sockets.sockets.values()) {
+    if (client.data.userId !== userId) continue;
+    for (const joinedRoom of [...client.rooms]) {
+      if (joinedRoom === room || joinedRoom.endsWith(`:${conversationId}`) && joinedRoom.startsWith('rtc:')) {
+        await client.leave(joinedRoom);
+      }
+    }
+    if (client.data.rtcConversationId === conversationId) {
+      client.data.rtcRoom = undefined;
+      client.data.rtcConversationId = undefined;
+      client.data.rtcMode = undefined;
+      client.data.rtcSpeaking = false;
+    }
   }
   const stillOnline = [...io.sockets.sockets.values()].some(client =>
     client.data.userId === userId && client.rooms.has(room));
@@ -956,6 +965,7 @@ app.post('/api/conversations/:id/ptt/stop-speaker', authenticate, asyncRoute(asy
     where: { conversationId, userId: parsed.data.userId, status: 'GRANTED' },
     data: { status: 'REVOKED', decidedAt: new Date(), expiresAt: new Date() }
   });
+  io.to(`rtc:PTT:${conversationId}`).emit('rtc:force-stop', { userId: parsed.data.userId });
   return res.json({ success: true });
 }));
 
@@ -989,6 +999,7 @@ app.patch('/api/conversations/:id/ptt/member-controls', authenticate, asyncRoute
       where: { conversationId, userId: parsed.data.userId, status: { in: ['PENDING', 'GRANTED'] } },
       data: { status: 'REVOKED', decidedAt: new Date(), expiresAt: new Date() }
     });
+    io.to(`rtc:PTT:${conversationId}`).emit('rtc:force-stop', { userId: parsed.data.userId });
   }
   return res.json({ success: true, userId: parsed.data.userId, ...updated });
 }));
