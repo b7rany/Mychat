@@ -643,6 +643,23 @@ class AuthService {
     await _authorizedPost('/api/conversations/$conversationId/leave', token, {});
   }
 
+  Future<List<dynamic>> announcements(String token) async =>
+      (await _authorizedGet('/api/announcements', token))['announcements'] as List<dynamic>;
+
+  Future<void> createAdminAnnouncement(String token, String title, String body, {String audience = 'ALL', String? conversationId}) async {
+    await _authorizedPost('/api/admin/announcements', token, {
+      'title': title, 'body': body, 'audience': audience,
+      if (conversationId != null) 'conversationId': conversationId,
+    });
+  }
+
+  Future<List<dynamic>> adminAnnouncements(String token) async =>
+      (await _authorizedGet('/api/admin/announcements', token))['announcements'] as List<dynamic>;
+
+  Future<void> deleteAdminAnnouncement(String token, String id) async {
+    await _authorizedDelete('/api/admin/announcements/$id', token);
+  }
+
   Future<List<dynamic>> supportTickets(String token) async =>
       (await _authorizedGet('/api/support/tickets', token))['tickets'] as List<dynamic>;
 
