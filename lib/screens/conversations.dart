@@ -1548,6 +1548,35 @@ class GroupMembersScreen extends StatefulWidget {
 }
 
 class _GroupMembersScreenState extends State<GroupMembersScreen> {
+  Future<void> _showMemberProfile(Map<String, dynamic> member) async {
+    try {
+      final user = await _api.conversationUserProfile(
+        widget.session.token, widget.conversationId, member['userId'] as String);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Row(children: [
+            CircleAvatar(child: Text(user['profileEmoji'] as String? ?? '🙂')),
+            const SizedBox(width: 10),
+            Expanded(child: Text(user['displayName'] as String? ?? 'عضو')),
+          ]),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('المعرف: ${user['publicId'] ?? 'غير محدد'}'),
+            const SizedBox(height: 8),
+            Text((user['bio'] as String? ?? '').isEmpty ? 'لا يوجد وصف شخصي.' : user['bio'] as String),
+            const SizedBox(height: 8),
+            Text(user['role'] == 'ADMIN' ? 'مدير التطبيق' : (member['role'] == 'OWNER' ? 'مدير المجموعة' : member['role'] == 'MODERATOR' ? 'مشرف' : 'عضو')),
+          ]),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق'))],
+        ),
+      );
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+
   final _api = AuthService();
   final _realtime = ConversationRealtimeService();
   List<dynamic> _members = [];
@@ -1658,6 +1687,7 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
           if (canManage) options.add(const PopupMenuItem(value: 'remove', child: Text('إزالة من المجموعة')));
           return ListTile(
             leading: CircleAvatar(child: Text(((member['displayName'] as String?)?.isNotEmpty == true ? (member['displayName'] as String).substring(0, 1) : '?'))),
+            onTap: () => _showMemberProfile(member),
             title: Text(member['displayName'] as String? ?? 'عضو'),
             subtitle: Text([
               role == 'OWNER' ? 'مدير المجموعة' : role == 'MODERATOR'
