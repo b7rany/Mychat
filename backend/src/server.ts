@@ -841,8 +841,14 @@ app.post('/api/conversations/:id/read', authenticate, asyncRoute(async (req, res
     data: visibleMessages.map((message) => ({ messageId: message.id, userId: req.auth!.userId })),
     skipDuplicates: true
   });
+  const reader = await prisma.user.findUnique({
+    where: { id: req.auth!.userId }, select: { displayName: true }
+  });
   io.to(`conversation:${conversationId}`).emit('messages:read', {
-    userId: req.auth!.userId, messageIds: visibleMessages.map(message => message.id)
+    userId: req.auth!.userId,
+    displayName: reader?.displayName ?? '',
+    readAt: new Date().toISOString(),
+    messageIds: visibleMessages.map(message => message.id)
   });
   return res.json({ success: true, marked: visibleMessages.length });
 }));
