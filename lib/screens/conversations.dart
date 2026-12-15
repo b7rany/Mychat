@@ -658,11 +658,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Future<void> _showPttPanel() async {
     Map<String, dynamic>? state;
     bool busy = true;
+    bool refreshingState = false;
+    Timer? pttRefreshTimer;
     bool mediaInitialized = false;
     bool transmitting = false;
     bool pointerHeld = false;
     final media = RealtimeMediaService();
     Future<void> refreshState(StateSetter refresh) async {
+      if (refreshingState) return;
+      refreshingState = true;
       try {
         final value = await _api.pttState(widget.session.token, widget.conversationId);
         if (mounted) refresh(() { state = value; busy = false; });
@@ -671,12 +675,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           refresh(() => busy = false);
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
         }
+      } finally {
+        refreshingState = false;
       }
     }
     await showModalBottomSheet<void>(
       context: context, isScrollControlled: true, showDragHandle: true,
       builder: (sheet) => StatefulBuilder(builder: (sheet, refresh) {
         Future<void> load() => refreshState(refresh);
+        pttRefreshTimer ??= Timer.periodic(const Duration(seconds: 3), (_) => unawaited(load()));
         Future<void> startListening() async {
           if (mediaInitialized || state?['enabled'] != true) return;
           mediaInitialized = true;
@@ -942,6 +949,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ));
       }),
     );
+    pttRefreshTimer?.cancel();
     await media.dispose();
   }
 
