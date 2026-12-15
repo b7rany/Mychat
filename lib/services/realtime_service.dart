@@ -1,0 +1,48 @@
+import 'package:socket_io_client/socket_io_client.dart' as IO;
+import 'auth_service.dart';
+
+class ConversationRealtimeService {
+  IO.Socket? _socket;
+  String? _conversationId;
+
+  void connect({
+    required String token,
+    required String conversationId,
+    required void Function(Map<String, dynamic>) onMessage,
+    required void Function(Map<String, dynamic>) onTyping,
+  }) {
+    dispose();
+    _conversationId = conversationId;
+    final socket = IO.io(
+      AuthService.baseUrl,
+      IO.OptionBuilder()
+          .setTransports(['websocket'])
+          .setAuth({'token': token})
+          .disableAutoConnect()
+          .build(),
+    );
+    _socket = socket;
+    socket.onConnect((_) => socket.emit('conversation:join', conversationId));
+    socket.on('message:new', (dynamic raw) {
+      if (raw is Map) onMessage(Map<String, dynamic>.from(raw));
+    });
+    socket.on('typing:update', (dynamic raw) {
+      if (raw is Map) onTyping(Map<String, dynamic>.from(raw));
+    });
+    socket.connect();
+  }
+
+  void setTyping(bool typing) {
+    final socket = _socket;
+    final conversationId = _conversationId;
+    if (socket == null || !socket.connected || conversationId == null) return;
+    socket.emit(typing ? 'typing:start' : 'typing:stop', conversationId);
+  }
+
+  void dispose() {
+    _socket?.disconnect();
+    _socket?.dispose();
+    _socket = null;
+    _conversationId = null;
+  }
+}
