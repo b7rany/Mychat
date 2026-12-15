@@ -2227,6 +2227,51 @@ app.patch('/api/admin/reports/:id', authenticate, asyncRoute(async (req, res) =>
   return res.json({ report });
 }));
 
+app.get('/api/app/version', authenticate, asyncRoute(async (req, res) => {
+  const setting = await prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } });
+  const clientCode = Number.parseInt(String(req.query.versionCode ?? '0'), 10) || 0;
+  const versionCode = setting?.appVersionCode ?? 1;
+  return res.json({
+    versionName: setting?.appVersionName ?? '0.1.0',
+    versionCode,
+    downloadUrl: setting?.appDownloadUrl ?? '',
+    changelog: setting?.appChangelog ?? '',
+    forceUpdate: setting?.forceUpdate ?? false,
+    updateAvailable: clientCode < versionCode
+  });
+}));
+
+app.patch('/api/admin/app-version', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const parsed = z.object({
+    versionName: z.string().trim().min(1).max(30),
+    versionCode: z.number().int().min(1),
+    downloadUrl: z.string().trim().url().refine(value => value.startsWith('https://'), 'HTTPS required'),
+    changelog: z.string().trim().max(4000).default(''),
+    forceUpdate: z.boolean().default(false)
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const setting = await prisma.globalFeatureSetting.upsert({
+    where: { id: 'global' },
+    create: {
+      id: 'global',
+      appVersionName: parsed.data.versionName,
+      appVersionCode: parsed.data.versionCode,
+      appDownloadUrl: parsed.data.downloadUrl,
+      appChangelog: parsed.data.changelog,
+      forceUpdate: parsed.data.forceUpdate
+    },
+    update: {
+      appVersionName: parsed.data.versionName,
+      appVersionCode: parsed.data.versionCode,
+      appDownloadUrl: parsed.data.downloadUrl,
+      appChangelog: parsed.data.changelog,
+      forceUpdate: parsed.data.forceUpdate
+    }
+  });
+  return res.json({ success: true, versionName: setting.appVersionName, versionCode: setting.appVersionCode });
+}));
+
 app.get('/api/admin/retention', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   const settings = await prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } });
