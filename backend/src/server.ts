@@ -711,21 +711,15 @@ app.post('/api/conversations/:id/ptt/request', authenticate, asyncRoute(async (r
   if (current && current.status === 'GRANTED' && current.expiresAt && current.expiresAt > new Date()) {
     return res.json({ requestId: current.id, status: current.status, expiresAt: current.expiresAt });
   }
-  if (state.mode === 'SINGLE_SPEAKER' && state.speakers.length > 0) {
-    const direct = await prisma.conversationMember.findUnique({
-      where: { conversationId_userId: { conversationId, userId: req.auth!.userId } },
-      select: { canPttDirectly: true }
-    });
-    if (!direct?.canPttDirectly) {
-      const pending = await prisma.pttRequest.findFirst({ where: { conversationId, status: 'PENDING' } });
-      if (pending) return pttError(res, 'PTT_BUSY');
-    }
+  const directPermission = await prisma.conversationMember.findUnique({
+    where: { conversationId_userId: { conversationId, userId: req.auth!.userId } },
+    select: { canPttDirectly: true }
+  });
+  const hasDirectAccess = access.membership.role === 'OWNER' || directPermission?.canPttDirectly === true;
+  if (state.mode === 'SINGLE_SPEAKER' && state.speakers.length > 0 && hasDirectAccess) {
+    return pttError(res, 'PTT_BUSY');
   }
-  const granted = access.membership.role === 'OWNER' ||
-    (await prisma.conversationMember.findUnique({
-      where: { conversationId_userId: { conversationId, userId: req.auth!.userId } },
-      select: { canPttDirectly: true }
-    }))?.canPttDirectly === true;
+  const granted = hasDirectAccess && state.speakers.length === 0;
   const request = await prisma.pttRequest.create({
     data: {
       conversationId, userId: req.auth!.userId,
