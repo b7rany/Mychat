@@ -254,6 +254,21 @@ class AuthService {
     await _authorizedPost('/api/me/delete', token, {'password': password});
   }
 
+  Map<String, dynamic> _decodeAuthorizedResponse(http.Response response) {
+    Map<String, dynamic> data;
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) throw const FormatException();
+      data = decoded;
+    } catch (_) {
+      throw ApiException('استجابة غير مفهومة من الخادم.', statusCode: response.statusCode);
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(_messageFor(data['error'] as String?), statusCode: response.statusCode);
+    }
+    return data;
+  }
+
   Future<void> changePassword({
     required String token,
     required String currentPassword,
@@ -268,45 +283,44 @@ class AuthService {
         'currentPassword': currentPassword,
         'newPassword': newPassword,
       });
-    late http.StreamedResponse streamed;
     try {
-      streamed = await _client.send(request).timeout(const Duration(seconds: 20));
+      final streamed = await _client.send(request).timeout(const Duration(seconds: 20));
+      final response = await http.Response.fromStream(streamed);
+      _decodeAuthorizedResponse(response);
+    } on ApiException {
+      rethrow;
     } catch (_) {
       throw ApiException('تعذر الاتصال بالخادم.');
-    }
-    final response = await http.Response.fromStream(streamed);
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      Map<String, dynamic> data = {};
-      try { data = jsonDecode(response.body) as Map<String, dynamic>; } catch (_) {}
-      throw ApiException(_messageFor(data['error'] as String?), statusCode: response.statusCode);
     }
   }
 
   Future<Map<String, dynamic>> _authorizedGet(String path, String token) async {
-    late http.Response response;
     try {
-      response = await _client.get(_uri(path), headers: {'Authorization': 'Bearer $token'})
-          .timeout(const Duration(seconds: 20));
-    } catch (_) { throw ApiException('تعذر الاتصال بالخادم.'); }
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ApiException(_messageFor(data['error'] as String?), statusCode: response.statusCode);
+      final response = await _client.get(
+        _uri(path),
+        headers: {'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 20));
+      return _decodeAuthorizedResponse(response);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('تعذر الاتصال بالخادم.');
     }
-    return data;
   }
 
   Future<Map<String, dynamic>> _authorizedPost(String path, String token, Map<String, dynamic> body) async {
-    late http.Response response;
     try {
-      response = await _client.post(_uri(path),
+      final response = await _client.post(
+        _uri(path),
         headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
-        body: jsonEncode(body)).timeout(const Duration(seconds: 20));
-    } catch (_) { throw ApiException('تعذر الاتصال بالخادم.'); }
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ApiException(_messageFor(data['error'] as String?), statusCode: response.statusCode);
+        body: jsonEncode(body),
+      ).timeout(const Duration(seconds: 20));
+      return _decodeAuthorizedResponse(response);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('تعذر الاتصال بالخادم.');
     }
-    return data;
   }
 
   Future<List<dynamic>> conversations(String token) async =>
