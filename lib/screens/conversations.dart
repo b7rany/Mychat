@@ -12,6 +12,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import '../services/auth_service.dart';
+import '../services/auth_service.dart' as auth;
 import '../services/realtime_service.dart';
 import '../services/realtime_media_service.dart';
 
@@ -70,14 +71,14 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       final notifications = await _api.mentionNotifications(widget.session.token);
       if (mounted) setState(() => _unreadMentions = notifications.where((item) =>
         (item as Map)['readAt'] == null).length);
-    } on ApiException { }
+    } on auth.ApiException { }
   }
 
   Future<void> _load() async {
     try {
       final items = await _api.conversations(widget.session.token);
       if (mounted) setState(() { _items = items; _loading = false; _error = null; });
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) setState(() { _loading = false; _error = e.message; });
     }
   }
@@ -101,7 +102,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(
         session: widget.session, conversationId: conversationId, title: 'محادثة خاصة')));
       _load();
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -135,7 +136,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(
         session: widget.session, conversationId: id, title: result[0], isGroup: true, myRole: 'OWNER', canPin: true)));
       _load();
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } finally { title.dispose(); description.dispose(); }
   }
@@ -171,7 +172,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
           ? 'تم إرسال طلب الانضمام إلى مدير المجموعة.'
           : 'انضممت إلى مجموعة ${result['groupTitle'] ?? ''} بنجاح.')),
       );
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -206,7 +207,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                             await _load();
                             if (mounted) ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(content: Text('انضممت إلى المجموعة بنجاح.')));
-                          } on ApiException catch (e) {
+                          } on auth.ApiException catch (e) {
                             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
                           }
                         },
@@ -218,7 +219,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
               ),
         )),
       );
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -474,7 +475,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     try {
       final members = await _api.groupMembers(widget.session.token, widget.conversationId);
       if (mounted) setState(() => _mentionMembers = members);
-    } on ApiException catch (_) {}
+    } on auth.ApiException catch (_) {}
   }
 
   void _updateMentionQuery(String value) {
@@ -589,7 +590,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
         });
       }
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted && !silent) setState(() => _error = e.message);
     }
   }
@@ -601,7 +602,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         _groupAudioEnabled = settings['enabled'] == true;
         _globalAudioEnabled = settings['globallyEnabled'] == true;
       });
-    } on ApiException catch (_) {}
+    } on auth.ApiException catch (_) {}
   }
 
   Future<void> _toggleGroupAudio() async {
@@ -611,7 +612,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (mounted) setState(() => _groupAudioEnabled = enabled);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(enabled ? 'تم تفعيل الرسائل الصوتية.' : 'تم تعطيل الرسائل الصوتية.')));
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
       await _loadAudioSettings();
     }
@@ -621,14 +622,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     try {
       final pins = await _api.pinnedMessages(widget.session.token, widget.conversationId);
       if (mounted) setState(() => _pins = pins);
-    } on ApiException catch (_) {}
+    } on auth.ApiException catch (_) {}
   }
 
   Future<void> _loadPolls() async {
     try {
       final polls = await _api.polls(widget.session.token, widget.conversationId);
       if (mounted) setState(() => _polls = polls);
-    } on ApiException catch (_) {}
+    } on auth.ApiException catch (_) {}
   }
 
   Future<void> _createPoll() async {
@@ -684,7 +685,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       await _loadPolls();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تم نشر الاستطلاع.')));
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -736,7 +737,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                   poll['id'] as String, option['id'] as String);
                                 await _loadPolls();
                                 if (ctx.mounted) refresh(() {});
-                              } on ApiException catch (e) {
+                              } on auth.ApiException catch (e) {
                                 if (ctx.mounted) ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(content: Text(e.message)));
                               }
@@ -806,7 +807,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     try {
       final status = await _api.groupInvite(widget.session.token, widget.conversationId);
       active = status['active'] == true;
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
       return;
     }
@@ -821,7 +822,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             code = result['code'] as String?;
             url = result['url'] as String?;
             active = true;
-          } on ApiException catch (e) {
+          } on auth.ApiException catch (e) {
             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
           } finally {
             if (sheetContext.mounted) refresh(() => loading = false);
@@ -832,7 +833,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             await _api.revokeGroupInvite(widget.session.token, widget.conversationId);
             code = null; url = null; active = false;
             if (sheetContext.mounted) refresh(() {});
-          } on ApiException catch (e) {
+          } on auth.ApiException catch (e) {
             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
           }
         }
@@ -897,7 +898,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (result == null) return;
       await _api.updateMediaSettings(widget.session.token, widget.conversationId, imagesEnabled: result[0], videosEnabled: result[1], filesEnabled: result[2]);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ إعدادات الوسائط.')));
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -938,7 +939,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         welcomeText: result['text'] as String);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تم حفظ إعدادات المجموعة.')));
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -976,7 +977,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           await SystemSound.play(SystemSoundType.alert);
         }
         if (mounted) refresh(() { state = value; busy = false; });
-      } on ApiException catch (e) {
+      } on auth.ApiException catch (e) {
         if (mounted) {
           refresh(() => busy = false);
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
@@ -1063,7 +1064,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           try {
             await _api.cancelPttRequest(widget.session.token, widget.conversationId);
             await load();
-          } on ApiException catch (e) {
+          } on auth.ApiException catch (e) {
             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
           }
         }
@@ -1071,7 +1072,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           try {
             await _api.requestPtt(widget.session.token, widget.conversationId);
             await load();
-          } on ApiException catch (e) {
+          } on auth.ApiException catch (e) {
             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
           }
         }
@@ -1079,7 +1080,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           try {
             await _api.cancelPttRequest(widget.session.token, widget.conversationId);
             await load();
-          } on ApiException catch (e) {
+          } on auth.ApiException catch (e) {
             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
           }
         }
@@ -1087,7 +1088,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           try {
             await _api.decidePttRequest(widget.session.token, widget.conversationId, requestId, decision);
             await load();
-          } on ApiException catch (e) {
+          } on auth.ApiException catch (e) {
             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
           }
         }
@@ -1095,7 +1096,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           try {
             await _api.stopPttSpeaker(widget.session.token, widget.conversationId, userId);
             await load();
-          } on ApiException catch (e) {
+          } on auth.ApiException catch (e) {
             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
           }
         }
@@ -1113,7 +1114,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               await _api.setPttMemberControls(widget.session.token, widget.conversationId, userId, unblock: true);
             }
             await load();
-          } on ApiException catch (e) {
+          } on auth.ApiException catch (e) {
             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
           }
         }
@@ -1163,7 +1164,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               enabled: result['enabled'] as bool, mode: result['mode'] as String,
               durationSeconds: result['duration'] as int);
             await load();
-          } on ApiException catch (e) {
+          } on auth.ApiException catch (e) {
             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
           }
         }
@@ -1289,7 +1290,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                               await _api.decideGroupJoinRequest(widget.session.token, widget.conversationId, request['id'] as String, true);
                               if (sheet.mounted) Navigator.pop(sheet);
                               if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم قبول طلب الانضمام.')));
-                            } on ApiException catch (e) {
+                            } on auth.ApiException catch (e) {
                               if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
                             }
                           }),
@@ -1298,7 +1299,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             try {
                               await _api.decideGroupJoinRequest(widget.session.token, widget.conversationId, request['id'] as String, false);
                               if (sheet.mounted) Navigator.pop(sheet);
-                            } on ApiException catch (e) {
+                            } on auth.ApiException catch (e) {
                               if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
                             }
                           }),
@@ -1309,7 +1310,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
         )),
       );
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -1382,7 +1383,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (!mounted) return;
       _applyMessageDeletion(message['id'] as String, result['deletedAt']);
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حذف الرسالة لدى جميع الأعضاء.')));
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -1400,7 +1401,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       await _loadPins();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(alreadyPinned ? 'تم إلغاء تثبيت الرسالة.' : 'تم تثبيت الرسالة.')));
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -1421,7 +1422,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     try {
       await _api.leaveConversation(widget.session.token, widget.conversationId);
       if (mounted) Navigator.pop(context);
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -1442,7 +1443,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     try {
       await _api.addGroupMember(widget.session.token, widget.conversationId, id);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تمت إضافة العضو.')));
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -1497,7 +1498,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       await _load();
       try { await File(path).delete(); } catch (_) {}
       if (mounted) setState(() { _previewPath = null; _recordingPath = null; _sendAsAnnouncement = false; });
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } finally { if (mounted) setState(() => _sending = false); }
   }
@@ -1521,7 +1522,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       await _audioPlayer.play(DeviceFileSource(file.path));
       if (mounted) setState(() => _playingMessageId = message['id'] as String);
       _audioPlayer.onPlayerComplete.first.then((_) { if (mounted) setState(() => _playingMessageId = null); });
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر تشغيل الرسالة الصوتية.')));
@@ -1536,7 +1537,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       await _api.uploadAttachment(widget.session.token, widget.conversationId, picked.files.single);
       await _load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إرسال المرفق.')));
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } finally { if (mounted) setState(() => _sending = false); }
   }
@@ -1554,7 +1555,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         await file.writeAsBytes(bytes, flush: true);
       }
       await OpenFilex.open(file.path);
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر فتح المرفق على هذا الجهاز.')));
@@ -1589,7 +1590,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         reason: reason,
       );
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إرسال بلاغ الرسالة إلى إدارة التطبيق.')));
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -1605,7 +1606,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     try {
       await _api.sendMessage(widget.session.token, widget.conversationId, value);
       await _load();
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) {
         _text.text = value;
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
@@ -1888,7 +1889,7 @@ class _MentionNotificationsScreenState extends State<MentionNotificationsScreen>
     try {
       final values = await _api.mentionNotifications(widget.session.token);
       if (mounted) setState(() { _items = values; _loading = false; _error = null; });
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) setState(() { _loading = false; _error = e.message; });
     }
   }
@@ -1897,7 +1898,7 @@ class _MentionNotificationsScreenState extends State<MentionNotificationsScreen>
     final message = Map<String, dynamic>.from(item['message'] as Map);
     final conversation = Map<String, dynamic>.from(message['conversation'] as Map);
     try { await _api.markMentionNotificationRead(widget.session.token, item['id'] as String); }
-    on ApiException catch (e) {
+    on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
     if (!mounted) return;
@@ -1984,7 +1985,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
           }
         }
       }
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) setState(() { _loading = false; _error = e.message; });
     }
   }
@@ -2055,7 +2056,7 @@ class _SupportCenterScreenState extends State<SupportCenterScreen> {
     try {
       final items = await _api.supportTickets(widget.session.token);
       if (mounted) setState(() { _tickets = items; _loading = false; _error = null; });
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) setState(() { _loading = false; _error = e.message; });
     }
   }
@@ -2078,7 +2079,7 @@ class _SupportCenterScreenState extends State<SupportCenterScreen> {
     try {
       await _api.createSupportTicket(widget.session.token, subject.text.trim(), message.text.trim());
       await _load();
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -2087,7 +2088,7 @@ class _SupportCenterScreenState extends State<SupportCenterScreen> {
     final controller = TextEditingController();
     List<dynamic> messages = [];
     try { messages = await _api.supportMessages(widget.session.token, ticket['id'] as String); }
-    on ApiException catch (e) {
+    on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
       return;
     }
@@ -2114,7 +2115,7 @@ class _SupportCenterScreenState extends State<SupportCenterScreen> {
                 final updated = await _api.supportMessages(widget.session.token, ticket['id'] as String);
                 setSheet(() => messages = updated);
                 await _load();
-              } on ApiException catch (e) {
+              } on auth.ApiException catch (e) {
                 if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
               }
             }),
@@ -2232,7 +2233,7 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
                     reason: reason,
                   );
                   if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إرسال البلاغ إلى إدارة التطبيق.')));
-                } on ApiException catch (e) {
+                } on auth.ApiException catch (e) {
                   if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
                 }
               },
@@ -2245,7 +2246,7 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
                   try {
                     await _api.unblockUser(widget.session.token, member['userId'] as String);
                     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إلغاء الحظر.')));
-                  } on ApiException catch (e) {
+                  } on auth.ApiException catch (e) {
                     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
                   }
                 },
@@ -2271,7 +2272,7 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
                   try {
                     await _api.blockUser(widget.session.token, userId);
                     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حظر العضو في المحادثات الخاصة.')));
-                  } on ApiException catch (e) {
+                  } on auth.ApiException catch (e) {
                     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
                   }
                 },
@@ -2281,7 +2282,7 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
           ],
         ),
       );
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -2338,7 +2339,7 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
     try {
       final members = await _api.groupMembers(widget.session.token, widget.conversationId);
       if (mounted) setState(() { _members = members; _loading = false; });
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) {
         setState(() => _loading = false);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
@@ -2373,7 +2374,7 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
           break;
       }
       await _load();
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -2622,7 +2623,7 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
       } else {
         await _stopMedia();
       }
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted && !silent) setState(() { _loading = false; _error = e.message; });
     }
   }
@@ -2667,7 +2668,7 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
       if (!mounted) return;
       await _load();
       await _startSpeaking();
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -2677,7 +2678,7 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
       await _api.endBroadcast(widget.session.token, widget.conversationId);
       await _stopMedia();
       await _load();
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -2690,7 +2691,7 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
       await _api.sendMessage(widget.session.token, widget.conversationId, value);
       _chatController.clear();
       await _load(silent: true);
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
       if (mounted) setState(() => _sendingChat = false);
@@ -2702,7 +2703,7 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
       await _api.requestBroadcastSpeaker(widget.session.token, widget.conversationId);
       await _load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إرسال طلب المشاركة إلى مدير المجموعة.')));
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -2772,7 +2773,7 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
     try {
       await _api.decideBroadcastSpeaker(widget.session.token, widget.conversationId, requestId, decision);
       await _load();
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -2781,7 +2782,7 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
     try {
       await _api.stopBroadcastSpeaker(widget.session.token, widget.conversationId, userId);
       await _load();
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -2811,7 +2812,7 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
       await _api.updateBroadcastSettings(widget.session.token, widget.conversationId,
         enabled: result[0], screenSharingEnabled: result[1], allowRequests: result[2]);
       await _load();
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -2890,7 +2891,7 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
                       try {
                         await _api.stopBroadcastScreenShare(widget.session.token, widget.conversationId);
                         await _load();
-                      } on ApiException catch (e) {
+                      } on auth.ApiException catch (e) {
                         if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
                       }
                     },
@@ -2974,7 +2975,7 @@ class _GroupBroadcastScreenState extends State<GroupBroadcastScreen> {
                                     await _api.pinMessage(widget.session.token, widget.conversationId, messageId);
                                   }
                                   await _load(silent: true);
-                                } on ApiException catch (e) {
+                                } on auth.ApiException catch (e) {
                                   if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
                                 }
                               },
@@ -3027,7 +3028,7 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
     try {
       final users = await _api.blockedUsers(widget.session.token);
       if (mounted) setState(() { _users = users; _loading = false; });
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) {
         setState(() => _loading = false);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
@@ -3054,7 +3055,7 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
         setState(() => _users.removeWhere((item) => item['userId'] == user['userId']));
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إلغاء الحظر.')));
       }
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -3130,7 +3131,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
         _question.text = user['securityQuestion']?.toString() ?? '';
         _loading = false;
       });
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
@@ -3146,7 +3147,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
     try {
       await _api.updateMyPublicId(widget.session.token, value);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث المعرف الرقمي.')));
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
@@ -3157,7 +3158,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
     try {
       await _api.updateMyProfile(widget.session.token, displayName: _name.text.trim(), profileEmoji: _emoji, bio: _bio.text.trim());
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ الملف الشخصي.')));
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -3190,7 +3191,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
       }
       await _api.changePassword(token: widget.session.token, currentPassword: current.text, newPassword: next.text);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تغيير كلمة المرور بنجاح.')));
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
       current.dispose(); next.dispose(); confirm.dispose();
@@ -3218,7 +3219,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
         widget.onAccountDeleted();
         Navigator.of(context).popUntil((route) => route.isFirst);
       }
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
       password.dispose();
@@ -3232,164 +3233,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
       await _api.updateSecurityQuestion(token: widget.session.token, currentPassword: _currentPassword.text, question: _question.text.trim(), answer: _answer.text.trim());
       _currentPassword.clear(); _answer.clear();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث سؤال الأمان وإجابته بأمان.')));
-    } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('الملف الشخصي والأمان')),
-    body: _loading ? const Center(child: CircularProgressIndicator()) : ListView(padding: const EdgeInsets.all(18), children: [
-      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
-        CircleAvatar(radius: 34, child: Text(_emoji, style: const TextStyle(fontSize: 34))),
-        const SizedBox(height: 12),
-        const Align(alignment: Alignment.centerRight, child: Text('اختر صورة رمزية')),
-        const SizedBox(height: 8),
-        Wrap(spacing: 8, runSpacing: 8, children: _emojis.map((e) => ChoiceChip(label: Text(e, style: const TextStyle(fontSize: 22)), selected: _emoji == e, onSelected: (_) => setState(() => _emoji = e))).toList()),
-        const SizedBox(height: 14),
-        TextField(controller: _name, maxLength: 40, decoration: const InputDecoration(labelText: 'اسم العرض')),
-        const SizedBox(height: 10),
-        Row(children: [
-          Expanded(child: TextField(controller: _publicId, maxLength: 3, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'المعرف الرقمي (3 أرقام)'))),
-          const SizedBox(width: 8),
-          IconButton.filled(onPressed: _savePublicId, tooltip: 'حفظ المعرف', icon: const Icon(Icons.save_outlined)),
-        ]),
-        const SizedBox(height: 10),
-        TextField(controller: _bio, maxLength: 160, maxLines: 3, decoration: const InputDecoration(labelText: 'الوصف')),
-        const SizedBox(height: 10),
-        SizedBox(width: double.infinity, child: FilledButton(onPressed: _saving ? null : _saveProfile, child: const Text('حفظ الملف الشخصي'))),
-      ]))),
-      Card(child: ListTile(
-        leading: const Icon(Icons.block_outlined),
-        title: const Text('الحسابات المحظورة'),
-        subtitle: const Text('عرض الحسابات التي حظرتها وإلغاء الحظر عنها.'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BlockedUsersScreen(session: widget.session))),
-      )),
-      Card(child: ListTile(
-        leading: const Icon(Icons.password),
-        title: const Text('تغيير كلمة المرور'),
-        subtitle: const Text('تحديث كلمة مرور الحساب والتحقق منها.'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: _changePassword,
-      )),
-      Card(child: ListTile(
-        leading: Icon(Icons.delete_forever, color: Theme.of(context).colorScheme.error),
-        title: Text('حذف الحساب نهائياً', style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        subtitle: const Text('يتطلب تأكيد كلمة المرور.'),
-        onTap: _deleteAccount,
-      )),
-      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('تغيير سؤال الأمان', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
-        TextField(controller: _currentPassword, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
-        const SizedBox(height: 10),
-        TextField(controller: _question, maxLength: 200, decoration: const InputDecoration(labelText: 'سؤال الأمان الجديد')),
-        const SizedBox(height: 10),
-        TextField(controller: _answer, obscureText: true, maxLength: 200, decoration: const InputDecoration(labelText: 'إجابة الأمان الجديدة')),
-        const SizedBox(height: 10),
-        FilledButton(onPressed: _saving ? null : _saveSecurity, child: const Text('تحديث سؤال الأمان')),
-      ]))),
-    ]),
-  );
-}
-).hasMatch(value)) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('المعرف يجب أن يتكون من ثلاثة أرقام.')));
-      return;
-    }
-    try {
-      await _api.updateMyPublicId(widget.session.token, value);
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث المعرف الرقمي.')));
-    } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    }
-  }
-
-  Future<void> _saveProfile() async {
-    if (_name.text.trim().isEmpty || _saving) return;
-    setState(() => _saving = true);
-    try {
-      await _api.updateMyProfile(widget.session.token, displayName: _name.text.trim(), profileEmoji: _emoji, bio: _bio.text.trim());
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ الملف الشخصي.')));
-    } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  Future<void> _changePassword() async {
-    final current = TextEditingController();
-    final next = TextEditingController();
-    final confirm = TextEditingController();
-    try {
-      final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-        title: const Text('تغيير كلمة المرور'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: current, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
-          const SizedBox(height: 10),
-          TextField(controller: next, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة')),
-          const SizedBox(height: 10),
-          TextField(controller: confirm, obscureText: true, decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور الجديدة')),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تغيير')),
-        ],
-      ));
-      if (accepted != true || !mounted) return;
-      if (next.text.length < 10 || next.text != confirm.text) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تأكد من تطابق كلمتي المرور وأن تكون الجديدة 10 أحرف على الأقل.')));
-        return;
-      }
-      await _api.changePassword(token: widget.session.token, currentPassword: current.text, newPassword: next.text);
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تغيير كلمة المرور بنجاح.')));
-    } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } finally {
-      current.dispose(); next.dispose(); confirm.dispose();
-    }
-  }
-
-  Future<void> _deleteAccount() async {
-    final password = TextEditingController();
-    try {
-      final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-        title: const Text('حذف الحساب نهائياً'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('سيتم تعطيل حسابك نهائياً وإزالة بياناته الشخصية. ستبقى رسائلك واستطلاعاتك السابقة في المحادثات باسم «حساب محذوف». لا يمكن التراجع عن العملية.'),
-          const SizedBox(height: 10),
-          TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error), child: const Text('حذف الحساب')),
-        ],
-      ));
-      if (accepted != true || password.text.isEmpty) return;
-      await _api.deleteMyAccount(token: widget.session.token, password: password.text);
-      if (mounted) {
-        widget.onAccountDeleted();
-        Navigator.of(context).popUntil((route) => route.isFirst);
-      }
-    } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } finally {
-      password.dispose();
-    }
-  }
-
-  Future<void> _saveSecurity() async {
-    if (_currentPassword.text.isEmpty || _question.text.trim().length < 5 || _answer.text.trim().length < 2 || _saving) return;
-    setState(() => _saving = true);
-    try {
-      await _api.updateSecurityQuestion(token: widget.session.token, currentPassword: _currentPassword.text, question: _question.text.trim(), answer: _answer.text.trim());
-      _currentPassword.clear(); _answer.clear();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث سؤال الأمان وإجابته بأمان.')));
-    } on ApiException catch (e) {
+    } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
       if (mounted) setState(() => _saving = false);
