@@ -22,6 +22,47 @@ jobs:
       - name: Generate Android platform files
         run: flutter create --platforms=android --project-name esterahaati .
 
+      - name: Raise Android library compile SDK for WebRTC dependencies
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          gradle = next((p for p in [Path("android/build.gradle.kts"), Path("android/build.gradle")] if p.exists()), None)
+          if gradle is None:
+              raise SystemExit("Android root Gradle file was not generated.")
+          content = gradle.read_text()
+          if gradle.suffix == ".kts":
+              block = """
+          // Keep Android library plugins aligned with the AndroidX dependencies used by WebRTC.
+          subprojects {
+              plugins.withId("com.android.library") {
+                  val androidExtension = extensions.findByName("android")
+                      ?: error("Android library extension was not found for $name")
+                  val compileSdkSetter = androidExtension.javaClass.methods.firstOrNull {
+                      it.name in listOf("setCompileSdkVersion", "setCompileSdk") &&
+                          it.parameterCount == 1 &&
+                          (it.parameterTypes[0] == Integer.TYPE || it.parameterTypes[0] == Integer::class.java)
+                  } ?: error("Could not locate the Android compileSdk setter for $name")
+                  compileSdkSetter.invoke(androidExtension, 35)
+              }
+          }
+          """
+          else:
+              block = """
+          // Keep Android library plugins aligned with the AndroidX dependencies used by WebRTC.
+          subprojects {
+              plugins.withId('com.android.library') {
+                  def androidExtension = extensions.findByName('android')
+                  if (androidExtension == null) {
+                      throw new GradleException("Android library extension was not found for " + project.name)
+                  }
+                  androidExtension.compileSdkVersion(35)
+              }
+          }
+          """
+          if "Keep Android library plugins aligned with the AndroidX dependencies used by WebRTC." not in content:
+              gradle.write_text(content.rstrip() + "\n" + block)
+          PY
+
       - name: Add audio, camera, and notification permissions
         run: |
           python3 - <<'PY'
