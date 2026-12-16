@@ -35,14 +35,19 @@ jobs:
           // Keep Android library plugins aligned with the AndroidX dependencies used by WebRTC.
           subprojects {
               plugins.withId("com.android.library") {
-                  val androidExtension = extensions.findByName("android")
-                      ?: error("Android library extension was not found for $name")
-                  val compileSdkSetter = androidExtension.javaClass.methods.firstOrNull {
-                      it.name in listOf("setCompileSdkVersion", "setCompileSdk") &&
-                          it.parameterCount == 1 &&
-                          (it.parameterTypes[0] == Integer.TYPE || it.parameterTypes[0] == Integer::class.java)
-                  } ?: error("Could not locate the Android compileSdk setter for $name")
-                  compileSdkSetter.invoke(androidExtension, 35)
+                  // flutter_webrtc sets compileSdk during its own project evaluation.
+                  // Apply our override only after that evaluation has completed.
+                  afterEvaluate {
+                      val androidExtension = extensions.findByName("android")
+                          ?: error("Android library extension was not found for $name")
+                      val compileSdkSetter = androidExtension.javaClass.methods.firstOrNull {
+                          it.name in listOf("setCompileSdkVersion", "setCompileSdk") &&
+                              it.parameterCount == 1 &&
+                              (it.parameterTypes[0] == Integer.TYPE || it.parameterTypes[0] == Integer::class.java)
+                      } ?: error("Could not locate the Android compileSdk setter for $name")
+                      compileSdkSetter.invoke(androidExtension, 35)
+                      println("Configured $name compileSdk = 35")
+                  }
               }
           }
           """
