@@ -42,7 +42,7 @@ jobs:
           for permission in permissions:
               tag = f'<uses-permission android:name="{permission}" />'
               if tag not in content:
-                  content = content.replace("<application", f"    {tag}\n    <application", 1)
+                  content = content.replace("<application", f"    {tag}\\n    <application", 1)
           manifest.write_text(content)
           PY
 
@@ -69,36 +69,38 @@ jobs:
               app_plugin = "    id 'com.google.gms.google-services'"
           s = settings.read_text()
           if "com.google.gms.google-services" not in s:
-              s = s.replace("plugins {", "plugins {\n" + settings_plugin, 1)
+              s = s.replace("plugins {", "plugins {\\n" + settings_plugin, 1)
               settings.write_text(s)
           a = app.read_text()
           if "com.google.gms.google-services" not in a:
-              a = a.replace("plugins {", "plugins {\n" + app_plugin, 1)
+              a = a.replace("plugins {", "plugins {\\n" + app_plugin, 1)
               app.write_text(a)
           PY
 
       - name: Install dependencies
         run: flutter pub get
 
-
       - name: Set WebRTC Android compile SDK
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import re
-          candidates = list(Path.home().joinpath(".pub-cache").glob("hosted/pub.dev/flutter_webrtc-*/android/build.gradle"))
+
+          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          candidates = sorted(cache.glob("flutter_webrtc-*/android/build.gradle"))
           if not candidates:
-              if not candidates:
-              raise SystemExit("flutter_webrtc Android Gradle file was not found.")
-          gradle = candidates[0]
+              raise SystemExit(f"flutter_webrtc Android Gradle file was not found under {cache}")
+
+          gradle = candidates[-1]
           source = gradle.read_text()
-          updated, count = re.subn(r"(compileSdkVersion\s+)\d+", r"\g<1>35", source)
+          updated, count = re.subn(r"(compileSdkVersion\\s+)\\d+", r"\\g<1>35", source)
           if count == 0:
-              updated, count = re.subn(r"(compileSdk\s*=\s*)\d+", r"\g<1>35", source)
+              updated, count = re.subn(r"(compileSdk\\s*=\\s*)\\d+", r"\\g<1>35", source)
           if count == 0:
-              raise SystemExit(f"Could not find compileSdk declaration in {gradle}")
+              raise SystemExit(f"Could not find a numeric compileSdk declaration in {gradle}")
+
           gradle.write_text(updated)
-          print(f"Updated {gradle} to compileSdk 35")
+          print(f"Updated {gradle} to compileSdk 35 ({count} occurrence(s))")
           PY
 
       - name: Analyze Dart code
