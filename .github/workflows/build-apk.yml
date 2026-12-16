@@ -86,16 +86,32 @@ jobs:
       - name: Run widget tests
         run: flutter test
 
-      - name: Build debug APK
+      - name: Validate production API URL
         env:
           API_BASE_URL: ${{ secrets.API_BASE_URL }}
         run: |
-          if [ -n "$API_BASE_URL" ]; then
-            flutter build apk --debug --dart-define=API_BASE_URL="$API_BASE_URL"
-          else
-            echo "API_BASE_URL is not configured; APK will use the Android emulator default endpoint."
-            flutter build apk --debug
+          if [ -z "$API_BASE_URL" ]; then
+            echo "::error::Add the API_BASE_URL GitHub Actions secret with your deployed HTTPS API address before building an APK."
+            exit 1
           fi
+          case "$API_BASE_URL" in
+            https://*) ;;
+            *)
+              echo "::error::API_BASE_URL must use HTTPS for a real-device build."
+              exit 1
+              ;;
+          esac
+          case "$API_BASE_URL" in
+            */)
+              echo "::error::API_BASE_URL must not end with a slash."
+              exit 1
+              ;;
+          esac
+
+      - name: Build debug APK
+        env:
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+        run: flutter build apk --debug --dart-define=API_BASE_URL="$API_BASE_URL"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
