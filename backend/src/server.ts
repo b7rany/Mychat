@@ -123,7 +123,8 @@ async function restoreDatabaseBackup(filename: string) {
     'announcements', 'messageMentions'
   ];
   if (snapshot.version !== 1 || !snapshot.tables || !Number.isFinite(Date.parse(snapshot.createdAt)) ||
-      requiredTables.some(key => !Array.isArray(snapshot.tables[key]))) {
+      requiredTables.some(key => !Array.isArray(snapshot.tables[key])) ||
+      (snapshot.tables.devicePushTokens !== undefined && !Array.isArray(snapshot.tables.devicePushTokens))) {
     throw new Error('INVALID_BACKUP');
   }
   const mediaBackup = path.join(backupDir, filename + '.media');
@@ -3005,7 +3006,7 @@ app.post('/api/admin/backups', authenticate, asyncRoute(async (req, res) => {
 app.post('/api/admin/backups/:filename/restore', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   const filename = String(req.params.filename);
-  if (!/^esterahaati-[0-9TZ-]+\.json\.gz$/.test(filename) || !req.body?.confirm) {
+  if (!/^esterahaati-[0-9TZ-]+\.json\.gz$/.test(filename) || req.body?.confirm !== true) {
     return res.status(400).json({ error: 'BACKUP_RESTORE_CONFIRMATION_REQUIRED' });
   }
   await restoreDatabaseBackup(filename);
