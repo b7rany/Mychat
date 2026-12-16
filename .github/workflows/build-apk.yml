@@ -157,7 +157,7 @@ jobs:
       - name: Build debug APK
         env:
           API_BASE_URL: ${{ secrets.API_BASE_URL }}
-        run: flutter build apk --debug --dart-define=API_BASE_URL="$API_BASE_URL"
+        run: flutter build apk --debug --stacktrace --dart-define=API_BASE_URL="$API_BASE_URL"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
