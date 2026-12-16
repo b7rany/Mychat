@@ -11,77 +11,6 @@ class WelcomeScreen extends StatelessWidget {
   final SessionCallback onAuthenticated;
   final VoidCallback onSettingsTap;
 
-  Future<void> _setPttEnabled(bool value) async {
-    if (_savingPtt) return;
-    setState(() => _savingPtt = true);
-    try {
-      await _api.setAdminPttEnabled(widget.session.token, value);
-      if (mounted) {
-        setState(() => _pttEnabled = value);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(value ? 'تم تفعيل اضغط وتحدث.' : 'تم تعطيل اضغط وتحدث لجميع المجموعات.')));
-      }
-    } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } finally {
-      if (mounted) setState(() => _savingPtt = false);
-    }
-  }
-
-  Future<void> _setCallFeature({bool? voice, bool? video}) async {
-    if (_savingCalls) return;
-    setState(() => _savingCalls = true);
-    try {
-      await _api.setAdminCallFeatures(widget.session.token,
-        voiceCallsEnabled: voice, videoCallsEnabled: video);
-      if (!mounted) return;
-      setState(() {
-        if (voice != null) _voiceCallsEnabled = voice;
-        if (video != null) _videoCallsEnabled = video;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث إعدادات المكالمات.')));
-    } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } finally {
-      if (mounted) setState(() => _savingCalls = false);
-    }
-  }
-
-  Future<void> _setBroadcastFeature({bool? enabled, bool? screenSharing}) async {
-    if (_savingBroadcast) return;
-    setState(() => _savingBroadcast = true);
-    try {
-      await _api.setAdminBroadcastFeatures(widget.session.token,
-        liveBroadcastEnabled: enabled, screenSharingEnabled: screenSharing);
-      if (!mounted) return;
-      setState(() {
-        if (enabled != null) _liveBroadcastEnabled = enabled;
-        if (screenSharing != null) _screenSharingEnabled = screenSharing;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث إعدادات البث ومشاركة الشاشة.')));
-    } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } finally {
-      if (mounted) setState(() => _savingBroadcast = false);
-    }
-  }
-
-  Future<void> _setAdminMedia({bool? images, bool? videos, bool? files}) async {
-    if (_savingMedia) return;
-    setState(() => _savingMedia = true);
-    try {
-      await _api.setAdminMediaFeatures(widget.session.token, imagesEnabled: images, videosEnabled: videos, filesEnabled: files);
-      if (!mounted) return;
-      setState(() {
-        if (images != null) _imagesEnabled = images;
-        if (videos != null) _videosEnabled = videos;
-        if (files != null) _filesEnabled = files;
-      });
-    } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } finally { if (mounted) setState(() => _savingMedia = false); }
-  }
-
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('استراحتي'), actions: [IconButton(onPressed: onSettingsTap, icon: const Icon(Icons.settings_outlined))]),
@@ -422,6 +351,77 @@ class _AdminDashboardState extends State<AdminDashboard> {
           }).toList(),
         )),
     ]);
+  }
+
+  Future<void> _setPttEnabled(bool value) async {
+    if (_savingPtt) return;
+    setState(() => _savingPtt = true);
+    try {
+      await _api.setAdminPttEnabled(widget.session.token, value);
+      if (mounted) {
+        setState(() => _pttEnabled = value);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(value ? 'تم تفعيل اضغط وتحدث.' : 'تم تعطيل اضغط وتحدث لجميع المجموعات.')));
+      }
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _savingPtt = false);
+    }
+  }
+
+  Future<void> _setCallFeature({bool? voice, bool? video}) async {
+    if (_savingCalls) return;
+    setState(() => _savingCalls = true);
+    try {
+      await _api.setAdminCallFeatures(widget.session.token,
+        voiceCallsEnabled: voice, videoCallsEnabled: video);
+      if (!mounted) return;
+      setState(() {
+        if (voice != null) _voiceCallsEnabled = voice;
+        if (video != null) _videoCallsEnabled = video;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث إعدادات المكالمات.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _savingCalls = false);
+    }
+  }
+
+  Future<void> _setBroadcastFeature({bool? enabled, bool? screenSharing}) async {
+    if (_savingBroadcast) return;
+    setState(() => _savingBroadcast = true);
+    try {
+      await _api.setAdminBroadcastFeatures(widget.session.token,
+        liveBroadcastEnabled: enabled, screenSharingEnabled: screenSharing);
+      if (!mounted) return;
+      setState(() {
+        if (enabled != null) _liveBroadcastEnabled = enabled;
+        if (screenSharing != null) _screenSharingEnabled = screenSharing;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث إعدادات البث ومشاركة الشاشة.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _savingBroadcast = false);
+    }
+  }
+
+  Future<void> _setAdminMedia({bool? images, bool? videos, bool? files}) async {
+    if (_savingMedia) return;
+    setState(() => _savingMedia = true);
+    try {
+      await _api.setAdminMediaFeatures(widget.session.token, imagesEnabled: images, videosEnabled: videos, filesEnabled: files);
+      if (!mounted) return;
+      setState(() {
+        if (images != null) _imagesEnabled = images;
+        if (videos != null) _videosEnabled = videos;
+        if (files != null) _filesEnabled = files;
+      });
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally { if (mounted) setState(() => _savingMedia = false); }
   }
 
   Future<void> _setAudioEnabled(bool value) async {
