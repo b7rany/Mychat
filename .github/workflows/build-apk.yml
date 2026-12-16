@@ -88,14 +88,13 @@ jobs:
           import re
           candidates = list(Path.home().joinpath(".pub-cache").glob("hosted/pub.dev/flutter_webrtc-*/android/build.gradle"))
           if not candidates:
-              candidates = list(Path(".").glob(".dart_tool/package_config.json"))
-          if not candidates:
+              if not candidates:
               raise SystemExit("flutter_webrtc Android Gradle file was not found.")
           gradle = candidates[0]
           source = gradle.read_text()
-          updated, count = re.subn(r"(compileSdkVersion\\s+)\\d+", r"\\g<1>35", source)
+          updated, count = re.subn(r"(compileSdkVersion\s+)\d+", r"\g<1>35", source)
           if count == 0:
-              updated, count = re.subn(r"(compileSdk\\s*=\\s*)\\d+", r"\\g<1>35", source)
+              updated, count = re.subn(r"(compileSdk\s*=\s*)\d+", r"\g<1>35", source)
           if count == 0:
               raise SystemExit(f"Could not find compileSdk declaration in {gradle}")
           gradle.write_text(updated)
