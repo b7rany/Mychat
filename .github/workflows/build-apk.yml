@@ -22,52 +22,6 @@ jobs:
       - name: Generate Android platform files
         run: flutter create --platforms=android --project-name esterahaati .
 
-      - name: Raise Android library compile SDK for WebRTC dependencies
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          gradle = next((p for p in [Path("android/build.gradle.kts"), Path("android/build.gradle")] if p.exists()), None)
-          if gradle is None:
-              raise SystemExit("Android root Gradle file was not generated.")
-          content = gradle.read_text()
-          if gradle.suffix == ".kts":
-              block = """
-          // Keep Android library plugins aligned with the AndroidX dependencies used by WebRTC.
-          subprojects {
-              plugins.withId("com.android.library") {
-                  // flutter_webrtc sets compileSdk during its own project evaluation.
-                  // Apply our override only after that evaluation has completed.
-                  afterEvaluate {
-                      val androidExtension = extensions.findByName("android")
-                          ?: error("Android library extension was not found for $name")
-                      val compileSdkSetter = androidExtension.javaClass.methods.firstOrNull {
-                          it.name in listOf("setCompileSdkVersion", "setCompileSdk") &&
-                              it.parameterCount == 1 &&
-                              (it.parameterTypes[0] == Integer.TYPE || it.parameterTypes[0] == Integer::class.java)
-                      } ?: error("Could not locate the Android compileSdk setter for $name")
-                      compileSdkSetter.invoke(androidExtension, 35)
-                      println("Configured $name compileSdk = 35")
-                  }
-              }
-          }
-          """
-          else:
-              block = """
-          // Keep Android library plugins aligned with the AndroidX dependencies used by WebRTC.
-          subprojects {
-              plugins.withId('com.android.library') {
-                  def androidExtension = extensions.findByName('android')
-                  if (androidExtension == null) {
-                      throw new GradleException("Android library extension was not found for " + project.name)
-                  }
-                  androidExtension.compileSdkVersion(35)
-              }
-          }
-          """
-          if "Keep Android library plugins aligned with the AndroidX dependencies used by WebRTC." not in content:
-              gradle.write_text(content.rstrip() + "\n" + block)
-          PY
-
       - name: Add audio, camera, and notification permissions
         run: |
           python3 - <<'PY'
@@ -125,6 +79,28 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+
+      - name: Set WebRTC Android compile SDK
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          candidates = list(Path.home().joinpath(".pub-cache").glob("hosted/pub.dev/flutter_webrtc-*/android/build.gradle"))
+          if not candidates:
+              candidates = list(Path(".").glob(".dart_tool/package_config.json"))
+          if not candidates:
+              raise SystemExit("flutter_webrtc Android Gradle file was not found.")
+          gradle = candidates[0]
+          source = gradle.read_text()
+          updated, count = re.subn(r"(compileSdkVersion\\s+)\\d+", r"\\g<1>35", source)
+          if count == 0:
+              updated, count = re.subn(r"(compileSdk\\s*=\\s*)\\d+", r"\\g<1>35", source)
+          if count == 0:
+              raise SystemExit(f"Could not find compileSdk declaration in {gradle}")
+          gradle.write_text(updated)
+          print(f"Updated {gradle} to compileSdk 35")
+          PY
 
       - name: Analyze Dart code
         run: flutter analyze --no-fatal-infos
