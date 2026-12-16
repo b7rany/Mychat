@@ -3159,7 +3159,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
     final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('حذف الحساب نهائياً'),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('سيتم حذف الحساب نهائياً. أدخل كلمة المرور للتأكيد. لا يمكن التراجع عن العملية.'),
+        const Text('سيتم تعطيل حسابك نهائياً وإزالة بياناته الشخصية. ستبقى رسائلك واستطلاعاتك السابقة في المحادثات باسم «حساب محذوف». لا يمكن التراجع عن العملية.'),
         const SizedBox(height: 10),
         TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
       ]),
