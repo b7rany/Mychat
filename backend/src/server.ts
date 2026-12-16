@@ -1562,7 +1562,7 @@ async function recordGroupLeave(conversationId: string, userId: string) {
 app.get('/api/conversations/:id/broadcast', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
-  if ('error' in access) return pttError(res, access.error);
+  if ('error' in access) return pttError(res, access.error ?? 'GROUP_NOT_FOUND');
   const [group, global, broadcast] = await Promise.all([
     prisma.conversation.findUnique({ where: { id: conversationId },
       select: { liveBroadcastEnabled: true, screenSharingEnabled: true, broadcastAllowRequests: true } }),
@@ -1585,7 +1585,7 @@ app.get('/api/conversations/:id/broadcast', authenticate, asyncRoute(async (req,
 app.patch('/api/conversations/:id/broadcast/settings', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
-  if ('error' in access) return pttError(res, access.error);
+  if ('error' in access) return pttError(res, access.error ?? 'GROUP_NOT_FOUND');
   if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
   const parsed = z.object({
     enabled: z.boolean().optional(),
@@ -1630,7 +1630,7 @@ app.patch('/api/conversations/:id/broadcast/settings', authenticate, asyncRoute(
 app.post('/api/conversations/:id/broadcast/start', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
-  if ('error' in access) return pttError(res, access.error);
+  if ('error' in access) return pttError(res, access.error ?? 'GROUP_NOT_FOUND');
   if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
   const [group, global, active] = await Promise.all([
     prisma.conversation.findUnique({ where: { id: conversationId }, select: { liveBroadcastEnabled: true, broadcastAllowRequests: true } }),
@@ -1649,7 +1649,7 @@ app.post('/api/conversations/:id/broadcast/start', authenticate, asyncRoute(asyn
 app.post('/api/conversations/:id/broadcast/end', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
-  if ('error' in access) return pttError(res, access.error);
+  if ('error' in access) return pttError(res, access.error ?? 'GROUP_NOT_FOUND');
   if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
   const active = await prisma.liveBroadcast.findFirst({ where: { conversationId, isActive: true } });
   if (!active) return res.status(404).json({ error: 'NO_ACTIVE_BROADCAST' });
@@ -1663,7 +1663,7 @@ app.post('/api/conversations/:id/broadcast/end', authenticate, asyncRoute(async 
 app.post('/api/conversations/:id/broadcast/request', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
-  if ('error' in access) return pttError(res, access.error);
+  if ('error' in access) return pttError(res, access.error ?? 'GROUP_NOT_FOUND');
   const [group, global, broadcast] = await Promise.all([
     prisma.conversation.findUnique({ where: { id: conversationId }, select: { liveBroadcastEnabled: true } }),
     prisma.globalFeatureSetting.findUnique({ where: { id: 'global' } }),
@@ -1690,7 +1690,7 @@ app.post('/api/conversations/:id/broadcast/request', authenticate, asyncRoute(as
 app.patch('/api/conversations/:id/broadcast/requests/:requestId', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
-  if ('error' in access) return pttError(res, access.error);
+  if ('error' in access) return pttError(res, access.error ?? 'GROUP_NOT_FOUND');
   if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
   const parsed = z.object({ decision: z.enum(['GRANT', 'REJECT']) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
@@ -1712,7 +1712,7 @@ app.patch('/api/conversations/:id/broadcast/requests/:requestId', authenticate, 
 app.post('/api/conversations/:id/broadcast/stop-screen', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
-  if ('error' in access) return pttError(res, access.error);
+  if ('error' in access) return pttError(res, access.error ?? 'GROUP_NOT_FOUND');
   if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
   const active = await prisma.liveBroadcast.findFirst({ where: { conversationId, isActive: true } });
   if (!active || !active.screenSharerId) return res.status(404).json({ error: 'NO_ACTIVE_SCREEN_SHARE' });
@@ -1726,7 +1726,7 @@ app.post('/api/conversations/:id/broadcast/stop-screen', authenticate, asyncRout
 app.post('/api/conversations/:id/broadcast/stop-speaker', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
-  if ('error' in access) return pttError(res, access.error);
+  if ('error' in access) return pttError(res, access.error ?? 'GROUP_NOT_FOUND');
   if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
   const parsed = z.object({ userId: z.string().min(1) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
@@ -1769,7 +1769,7 @@ app.get('/api/conversations/:id/media-settings', authenticate, asyncRoute(async 
 app.patch('/api/conversations/:id/media-settings', authenticate, asyncRoute(async (req, res) => {
   const id = String(req.params.id);
   const access = await groupMembership(id, req.auth!.userId);
-  if ('error' in access) return pttError(res, access.error);
+  if ('error' in access) return pttError(res, access.error ?? 'GROUP_NOT_FOUND');
   if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
   const parsed = z.object({ imagesEnabled: z.boolean().optional(), videosEnabled: z.boolean().optional(), filesEnabled: z.boolean().optional() })
     .refine(value => Object.keys(value).length > 0).safeParse(req.body);
@@ -1854,14 +1854,14 @@ async function getPttState(conversationId: string) {
 
 app.get('/api/conversations/:id/ptt', authenticate, asyncRoute(async (req, res) => {
   const access = await groupMembership(String(req.params.id), req.auth!.userId);
-  if ('error' in access) return pttError(res, access.error);
+  if ('error' in access) return pttError(res, access.error ?? 'GROUP_NOT_FOUND');
   return res.json(await getPttState(String(req.params.id)));
 }));
 
 app.patch('/api/conversations/:id/ptt/settings', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
-  if ('error' in access) return pttError(res, access.error);
+  if ('error' in access) return pttError(res, access.error ?? 'GROUP_NOT_FOUND');
   if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
   const parsed = z.object({
     enabled: z.boolean().optional(),
@@ -1997,7 +1997,7 @@ app.patch('/api/admin/broadcast', authenticate, asyncRoute(async (req, res) => {
 app.post('/api/conversations/:id/ptt/request', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
-  if ('error' in access) return pttError(res, access.error);
+  if ('error' in access) return pttError(res, access.error ?? 'GROUP_NOT_FOUND');
   const state = await getPttState(conversationId);
   if (!state.enabled) return pttError(res, 'PTT_DISABLED');
   const memberControls = await prisma.conversationMember.findUnique({
@@ -2039,7 +2039,7 @@ app.post('/api/conversations/:id/ptt/request', authenticate, asyncRoute(async (r
 app.delete('/api/conversations/:id/ptt/request', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
-  if ('error' in access) return pttError(res, access.error);
+  if ('error' in access) return pttError(res, access.error ?? 'GROUP_NOT_FOUND');
   const active = await prisma.pttRequest.findMany({
     where: { conversationId, userId: req.auth!.userId, status: 'GRANTED' },
     select: { userId: true }
@@ -2062,7 +2062,7 @@ app.delete('/api/conversations/:id/ptt/request', authenticate, asyncRoute(async 
 app.patch('/api/conversations/:id/ptt/requests/:requestId', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
-  if ('error' in access) return pttError(res, access.error);
+  if ('error' in access) return pttError(res, access.error ?? 'GROUP_NOT_FOUND');
   if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
   const parsed = z.object({ decision: z.enum(['GRANT', 'REJECT']) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
@@ -2092,7 +2092,7 @@ app.patch('/api/conversations/:id/ptt/requests/:requestId', authenticate, asyncR
 app.post('/api/conversations/:id/ptt/stop-speaker', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
-  if ('error' in access) return pttError(res, access.error);
+  if ('error' in access) return pttError(res, access.error ?? 'GROUP_NOT_FOUND');
   if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
   const parsed = z.object({ userId: z.string().min(1) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
@@ -2112,7 +2112,7 @@ app.post('/api/conversations/:id/ptt/stop-speaker', authenticate, asyncRoute(asy
 app.patch('/api/conversations/:id/ptt/member-controls', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
-  if ('error' in access) return pttError(res, access.error);
+  if ('error' in access) return pttError(res, access.error ?? 'GROUP_NOT_FOUND');
   if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
   const parsed = z.object({
     userId: z.string().min(1),
@@ -2147,7 +2147,7 @@ app.patch('/api/conversations/:id/ptt/member-controls', authenticate, asyncRoute
 app.patch('/api/conversations/:id/ptt/direct-access', authenticate, asyncRoute(async (req, res) => {
   const conversationId = String(req.params.id);
   const access = await groupMembership(conversationId, req.auth!.userId);
-  if ('error' in access) return pttError(res, access.error);
+  if ('error' in access) return pttError(res, access.error ?? 'GROUP_NOT_FOUND');
   if (access.membership.role !== 'OWNER') return res.status(403).json({ error: 'GROUP_OWNER_ONLY' });
   const parsed = z.object({ userId: z.string().min(1), allowed: z.boolean() }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
@@ -2506,7 +2506,7 @@ app.get('/api/conversations/:id/members', authenticate, asyncRoute(async (req, r
   const members = await prisma.conversationMember.findMany({
     where: { conversationId, leftAt: null },
     orderBy: [{ role: 'asc' }, { joinedAt: 'asc' }],
-    include: { user: { select: { id: true, publicId: true, displayName: true } } }
+    include: { user: { select: { id: true, publicId: true, displayName: true, lastSeenAt: true } } }
   });
   return res.json({ members: members.map((m) => ({
     userId: m.user.id, publicId: m.user.publicId, displayName: m.user.displayName, lastSeenAt: m.user.lastSeenAt,
