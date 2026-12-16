@@ -854,13 +854,21 @@ app.post('/api/me/delete', authenticate, asyncRoute(async (req, res) => {
     await tx.groupJoinRequest.deleteMany({ where: { userId: user.id } });
     await tx.broadcastSpeakerRequest.deleteMany({ where: { userId: user.id } });
     await tx.pttRequest.deleteMany({ where: { userId: user.id } });
-    await tx.liveBroadcast.updateMany({
-      where: { startedById: user.id, isActive: true },
-      data: { isActive: false, endedAt: now, screenSharerId: null }
+    await tx.pttRequest.updateMany({
+      where: { decidedById: user.id },
+      data: { decidedById: null }
+    });
+    await tx.groupInvite.updateMany({
+      where: { createdById: user.id },
+      data: { createdById: 'deleted' }
     });
     await tx.liveBroadcast.updateMany({
-      where: { screenSharerId: user.id, isActive: true },
-      data: { screenSharerId: null }
+      where: { startedById: user.id, isActive: true },
+      data: { isActive: false, endedAt: now }
+    });
+    await tx.liveBroadcast.updateMany({
+      where: { OR: [{ startedById: user.id }, { screenSharerId: user.id }] },
+      data: { startedById: 'deleted', screenSharerId: null }
     });
     await tx.supportTicket.deleteMany({ where: { userId: user.id } });
     await tx.supportMessage.deleteMany({ where: { senderId: user.id } });
