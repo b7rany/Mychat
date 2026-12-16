@@ -85,7 +85,8 @@ async function createDatabaseBackup() {
     supportTickets: await prisma.supportTicket.findMany(),
     supportMessages: await prisma.supportMessage.findMany(),
     announcements: await prisma.announcement.findMany(),
-    messageMentions: await prisma.messageMention.findMany()
+    messageMentions: await prisma.messageMention.findMany(),
+    devicePushTokens: await prisma.devicePushToken.findMany()
   };
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const filename = `esterahaati-${stamp}.json.gz`;
@@ -130,6 +131,7 @@ async function restoreDatabaseBackup(filename: string) {
   const t = snapshot.tables as Record<string, any[]>;
   const data = (key: string) => reviveBackupDates(t[key]);
   await prisma.$transaction(async tx => {
+    await tx.devicePushToken.deleteMany();
     await tx.messageMention.deleteMany();
     await tx.messageRead.deleteMany();
     await tx.pinnedMessage.deleteMany();
@@ -175,6 +177,7 @@ async function restoreDatabaseBackup(filename: string) {
     await insert(tx.supportMessage, 'supportMessages');
     await insert(tx.announcement, 'announcements');
     await insert(tx.messageMention, 'messageMentions');
+    if (Array.isArray(t.devicePushTokens)) await insert(tx.devicePushToken, 'devicePushTokens');
   }, { timeout: 120000 });
   cpSync(mediaBackup, mediaDir, { recursive: true, force: true });
 }
