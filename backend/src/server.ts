@@ -867,8 +867,12 @@ app.post('/api/me/delete', authenticate, asyncRoute(async (req, res) => {
       data: { isActive: false, endedAt: now }
     });
     await tx.liveBroadcast.updateMany({
-      where: { OR: [{ startedById: user.id }, { screenSharerId: user.id }] },
+      where: { startedById: user.id },
       data: { startedById: 'deleted', screenSharerId: null }
+    });
+    await tx.liveBroadcast.updateMany({
+      where: { screenSharerId: user.id },
+      data: { screenSharerId: null }
     });
     await tx.supportTicket.deleteMany({ where: { userId: user.id } });
     await tx.supportMessage.deleteMany({ where: { senderId: user.id } });
