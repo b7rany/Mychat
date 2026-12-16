@@ -1571,7 +1571,7 @@ app.get('/api/conversations/:id/broadcast', authenticate, asyncRoute(async (req,
       where: { conversationId, isActive: true }, orderBy: { startedAt: 'desc' },
       include: { requests: { where: access.membership.role === 'OWNER' ? {} : { userId: req.auth!.userId },
         orderBy: { createdAt: 'asc' },
-        include: { user: { select: { id: true, publicId: true, displayName: true } } } }
+        include: { user: { select: { id: true, publicId: true, displayName: true } } } } }
     })
   ]);
   return res.json({
