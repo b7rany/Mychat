@@ -11,7 +11,6 @@ class RealtimeMediaService {
   final Map<String, MediaStream> _remoteStreams = {};
   final Map<String, List<RTCIceCandidate>> _pendingCandidates = {};
   final Set<String> _remoteDescriptionReady = {};
-  String? _conversationId;
   String? _mode;
   String? _userId;
   bool _joined = false;
@@ -37,7 +36,6 @@ class RealtimeMediaService {
   }) async {
     await leave();
     _disposed = false;
-    _conversationId = conversationId;
     _mode = mode;
     _userId = userId;
     try {
@@ -279,7 +277,6 @@ class RealtimeMediaService {
     socket?.disconnect();
     socket?.dispose();
     _socket = null;
-    _conversationId = null;
     _mode = null;
     _userId = null;
   }

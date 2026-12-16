@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
 import '../services/realtime_service.dart';
-import 'conversations.dart' hide ApiException;
+import 'conversations.dart';
 
 typedef SessionCallback = void Function(AuthSession session);
 
@@ -1009,7 +1009,6 @@ class _AdminBackupsScreen extends StatefulWidget {
 class _AdminBackupsScreenState extends State<_AdminBackupsScreen> {
   final _api = AuthService();
   List<dynamic> _items = [];
-  List<dynamic> _groups = [];
   bool _loading = true;
   bool _working = false;
 
