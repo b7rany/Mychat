@@ -611,17 +611,18 @@ class AuthService {
   }
 
   Future<Map<String, dynamic>> _authorizedPatch(String path, String token, Map<String, dynamic> body) async {
-    late http.Response response;
     try {
-      response = await _client.patch(_uri(path),
+      final response = await _client.patch(
+        _uri(path),
         headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
-        body: jsonEncode(body)).timeout(const Duration(seconds: 20));
-    } catch (_) { throw ApiException('تعذر الاتصال بالخادم.'); }
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ApiException(_messageFor(data['error'] as String?), statusCode: response.statusCode);
+        body: jsonEncode(body),
+      ).timeout(const Duration(seconds: 20));
+      return _decodeAuthorizedResponse(response);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('تعذر الاتصال بالخادم.');
     }
-    return data;
   }
 
   Future<void> _authorizedDelete(String path, String token) async {
