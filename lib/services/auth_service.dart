@@ -596,20 +596,6 @@ class AuthService {
     return _authorizedDelete('/api/conversations/$conversationId/messages/$messageId', token);
   }
 
-  Future<Map<String, dynamic>> _authorizedDelete(String path, String token, {Map<String, dynamic>? body}) async {
-    final response = await _client.delete(
-      _uri(path),
-      headers: {
-        'Authorization': 'Bearer $token',
-        if (body != null) 'Content-Type': 'application/json',
-      },
-      body: body == null ? null : jsonEncode(body),
-    ).timeout(const Duration(seconds: 20));
-    final data = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body) as Map<String, dynamic>;
-    if (response.statusCode < 200 || response.statusCode >= 300) throw ApiException(_messageFor(data['error'] as String?), statusCode: response.statusCode);
-    return data;
-  }
-
   Future<Map<String, dynamic>> _authorizedPatch(String path, String token, Map<String, dynamic> body) async {
     try {
       final response = await _client.patch(
@@ -625,19 +611,36 @@ class AuthService {
     }
   }
 
-  Future<void> _authorizedDelete(String path, String token) async {
+  Future<Map<String, dynamic>> _authorizedDelete(String path, String token, {Map<String, dynamic>? body}) async {
     late http.Response response;
     try {
-      response = await _client.delete(_uri(path), headers: {'Authorization': 'Bearer $token'})
-          .timeout(const Duration(seconds: 20));
-    } catch (_) { throw ApiException('تعذر الاتصال بالخادم.'); }
+      response = await _client.delete(
+        _uri(path),
+        headers: {
+          'Authorization': 'Bearer $token',
+          if (body != null) 'Content-Type': 'application/json',
+        },
+        body: body == null ? null : jsonEncode(body),
+      ).timeout(const Duration(seconds: 20));
+    } catch (_) {
+      throw ApiException('تعذر الاتصال بالخادم.');
+    }
+    Map<String, dynamic> data = {};
+    if (response.body.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) data = decoded;
+      } catch (_) {
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          throw ApiException('استجابة الخادم غير مفهومة.', statusCode: response.statusCode);
+        }
+      }
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      Map<String, dynamic> data = {};
-      try { data = jsonDecode(response.body) as Map<String, dynamic>; } catch (_) {}
       throw ApiException(_messageFor(data['error'] as String?), statusCode: response.statusCode);
     }
+    return data;
   }
-
 
   Future<Map<String, dynamic>> uploadAttachment(
     String token, String conversationId, PlatformFile file, {String caption = ''}) async {

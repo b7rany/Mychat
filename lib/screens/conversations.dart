@@ -441,14 +441,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Future<void> _handleIncomingCall(Map<String, dynamic> event) async {
     if (!mounted || widget.isGroup || _incomingCallDialogOpen ||
         event['callerId'] == widget.session.userId) return;
-    final mode = event['mode'] as String?;
-    if (mode != 'CALL_AUDIO' && mode != 'CALL_VIDEO') return;
+    final callMode = event['mode'] as String?;
+    if (callMode == null || (callMode != 'CALL_AUDIO' && callMode != 'CALL_VIDEO')) return;
     _incomingCallDialogOpen = true;
     final accepted = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: Text(mode == 'CALL_VIDEO' ? 'مكالمة فيديو واردة' : 'مكالمة صوتية واردة'),
+        title: Text(callMode == 'CALL_VIDEO' ? 'مكالمة فيديو واردة' : 'مكالمة صوتية واردة'),
         content: const Text('يريد أحد الأعضاء بدء مكالمة معك.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رفض')),
@@ -458,7 +458,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
     _incomingCallDialogOpen = false;
     if (accepted == true && mounted) {
-      await _openPrivateCall(mode);
+      await _openPrivateCall(callMode);
     }
   }
 
@@ -2164,6 +2164,18 @@ class GroupMembersScreen extends StatefulWidget {
 }
 
 class _GroupMembersScreenState extends State<GroupMembersScreen> {
+  String _time(String? raw) {
+    if (raw == null || raw.isEmpty) return 'غير متاح';
+    final value = DateTime.tryParse(raw);
+    if (value == null) return 'غير متاح';
+    final local = value.toLocal();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    final day = local.day.toString().padLeft(2, '0');
+    final month = local.month.toString().padLeft(2, '0');
+    return '$day/$month/${local.year} $hour:$minute';
+  }
+
   Future<void> _showMemberProfile(Map<String, dynamic> member) async {
     try {
       final user = await _api.conversationUserProfile(
@@ -3084,15 +3096,27 @@ class ProfileSettingsScreen extends StatefulWidget {
 
 class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
   final AuthService _api = AuthService();
-  final _name = TextEditingController(), _bio = TextEditingController(), _publicId = TextEditingController();
-  final _currentPassword = TextEditingController(), _question = TextEditingController(), _answer = TextEditingController();
+  final _name = TextEditingController();
+  final _bio = TextEditingController();
+  final _publicId = TextEditingController();
+  final _currentPassword = TextEditingController();
+  final _question = TextEditingController();
+  final _answer = TextEditingController();
   static const _emojis = ['🙂','😀','😎','🤩','😊','😇','🥳','🤓','😴','🤠','🐱','🐼','🦁','🐯','🐸','🦊','🐻','🐨','🐧','🦉','🌟','🌸','🔥','⚽'];
   String _emoji = '🙂';
-  bool _loading = true, _saving = false;
+  bool _loading = true;
+  bool _saving = false;
+
   @override
   void initState() { super.initState(); _load(); }
+
   @override
-  void dispose() { _name.dispose(); _bio.dispose(); _publicId.dispose(); _currentPassword.dispose(); _question.dispose(); _answer.dispose(); super.dispose(); }
+  void dispose() {
+    _name.dispose(); _bio.dispose(); _publicId.dispose();
+    _currentPassword.dispose(); _question.dispose(); _answer.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     try {
       final data = await _api.myProfile(widget.session.token);
@@ -3107,13 +3131,27 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
         _loading = false;
       });
     } on ApiException catch (e) {
-      if (mounted) setState(() => _loading = false);
+      if (!mounted) return;
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _savePublicId() async {
+    final value = _publicId.text.trim();
+    if (!RegExp(r'^\d{3}$').hasMatch(value)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('المعرف يجب أن يتكون من ثلاثة أرقام.')));
+      return;
+    }
+    try {
+      await _api.updateMyPublicId(widget.session.token, value);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث المعرف الرقمي.')));
+    } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
-  Future<void> _savePublicId() async {
-    final value = _publicId.text.trim();
-    if (!RegExp(r'^\d{3}
+
+  Future<void> _saveProfile() async {
     if (_name.text.trim().isEmpty || _saving) return;
     setState(() => _saving = true);
     try {
@@ -3121,65 +3159,70 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ الملف الشخصي.')));
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } finally { if (mounted) setState(() => _saving = false); }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
+
   Future<void> _changePassword() async {
-    final current = TextEditingController(), next = TextEditingController(), confirm = TextEditingController();
-    final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('تغيير كلمة المرور'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: current, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
-        const SizedBox(height: 10),
-        TextField(controller: next, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة')),
-        const SizedBox(height: 10),
-        TextField(controller: confirm, obscureText: true, decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور الجديدة')),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تغيير')),
-      ],
-    ));
-    if (accepted == true) {
+    final current = TextEditingController();
+    final next = TextEditingController();
+    final confirm = TextEditingController();
+    try {
+      final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('تغيير كلمة المرور'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: current, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
+          const SizedBox(height: 10),
+          TextField(controller: next, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة')),
+          const SizedBox(height: 10),
+          TextField(controller: confirm, obscureText: true, decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور الجديدة')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تغيير')),
+        ],
+      ));
+      if (accepted != true || !mounted) return;
       if (next.text.length < 10 || next.text != confirm.text) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تأكد من تطابق كلمتي المرور وأن تكون الجديدة 10 أحرف على الأقل.')));
-      } else {
-        try {
-          await _api.changePassword(token: widget.session.token, currentPassword: current.text, newPassword: next.text);
-          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تغيير كلمة المرور بنجاح.')));
-        } on ApiException catch (e) {
-          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-        }
+        return;
       }
+      await _api.changePassword(token: widget.session.token, currentPassword: current.text, newPassword: next.text);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تغيير كلمة المرور بنجاح.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      current.dispose(); next.dispose(); confirm.dispose();
     }
-    current.dispose(); next.dispose(); confirm.dispose();
   }
 
   Future<void> _deleteAccount() async {
     final password = TextEditingController();
-    final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('حذف الحساب نهائياً'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('سيتم تعطيل حسابك نهائياً وإزالة بياناته الشخصية. ستبقى رسائلك واستطلاعاتك السابقة في المحادثات باسم «حساب محذوف». لا يمكن التراجع عن العملية.'),
-        const SizedBox(height: 10),
-        TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error), child: const Text('حذف الحساب')),
-      ],
-    ));
-    if (accepted == true && password.text.isNotEmpty) {
-      try {
-        await _api.deleteMyAccount(token: widget.session.token, password: password.text);
-        if (mounted) {
-          onAccountDeleted();
-          Navigator.of(context).popUntil((route) => route.isFirst);
-        }
-      } on ApiException catch (e) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    try {
+      final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('حذف الحساب نهائياً'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('سيتم تعطيل حسابك نهائياً وإزالة بياناته الشخصية. ستبقى رسائلك واستطلاعاتك السابقة في المحادثات باسم «حساب محذوف». لا يمكن التراجع عن العملية.'),
+          const SizedBox(height: 10),
+          TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error), child: const Text('حذف الحساب')),
+        ],
+      ));
+      if (accepted != true || password.text.isEmpty) return;
+      await _api.deleteMyAccount(token: widget.session.token, password: password.text);
+      if (mounted) {
+        widget.onAccountDeleted();
+        Navigator.of(context).popUntil((route) => route.isFirst);
       }
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      password.dispose();
     }
-    password.dispose();
   }
 
   Future<void> _saveSecurity() async {
@@ -3191,8 +3234,11 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث سؤال الأمان وإجابته بأمان.')));
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } finally { if (mounted) setState(() => _saving = false); }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('الملف الشخصي والأمان')),
@@ -3207,8 +3253,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
         TextField(controller: _name, maxLength: 40, decoration: const InputDecoration(labelText: 'اسم العرض')),
         const SizedBox(height: 10),
         Row(children: [
-          Expanded(child: TextField(controller: _publicId, maxLength: 3, keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'المعرف الرقمي (3 أرقام)'))),
+          Expanded(child: TextField(controller: _publicId, maxLength: 3, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'المعرف الرقمي (3 أرقام)'))),
           const SizedBox(width: 8),
           IconButton.filled(onPressed: _savePublicId, tooltip: 'حفظ المعرف', icon: const Icon(Icons.save_outlined)),
         ]),
@@ -3222,9 +3267,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
         title: const Text('الحسابات المحظورة'),
         subtitle: const Text('عرض الحسابات التي حظرتها وإلغاء الحظر عنها.'),
         trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.push(context, MaterialPageRoute(
-          builder: (_) => BlockedUsersScreen(session: widget.session),
-        )),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BlockedUsersScreen(session: widget.session))),
       )),
       Card(child: ListTile(
         leading: const Icon(Icons.password),
@@ -3273,65 +3316,70 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ الملف الشخصي.')));
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } finally { if (mounted) setState(() => _saving = false); }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
+
   Future<void> _changePassword() async {
-    final current = TextEditingController(), next = TextEditingController(), confirm = TextEditingController();
-    final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('تغيير كلمة المرور'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: current, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
-        const SizedBox(height: 10),
-        TextField(controller: next, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة')),
-        const SizedBox(height: 10),
-        TextField(controller: confirm, obscureText: true, decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور الجديدة')),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تغيير')),
-      ],
-    ));
-    if (accepted == true) {
+    final current = TextEditingController();
+    final next = TextEditingController();
+    final confirm = TextEditingController();
+    try {
+      final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('تغيير كلمة المرور'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: current, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
+          const SizedBox(height: 10),
+          TextField(controller: next, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة')),
+          const SizedBox(height: 10),
+          TextField(controller: confirm, obscureText: true, decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور الجديدة')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تغيير')),
+        ],
+      ));
+      if (accepted != true || !mounted) return;
       if (next.text.length < 10 || next.text != confirm.text) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تأكد من تطابق كلمتي المرور وأن تكون الجديدة 10 أحرف على الأقل.')));
-      } else {
-        try {
-          await _api.changePassword(token: widget.session.token, currentPassword: current.text, newPassword: next.text);
-          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تغيير كلمة المرور بنجاح.')));
-        } on ApiException catch (e) {
-          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-        }
+        return;
       }
+      await _api.changePassword(token: widget.session.token, currentPassword: current.text, newPassword: next.text);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تغيير كلمة المرور بنجاح.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      current.dispose(); next.dispose(); confirm.dispose();
     }
-    current.dispose(); next.dispose(); confirm.dispose();
   }
 
   Future<void> _deleteAccount() async {
     final password = TextEditingController();
-    final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('حذف الحساب نهائياً'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('سيتم حذف الحساب نهائياً. أدخل كلمة المرور للتأكيد. لا يمكن التراجع عن العملية.'),
-        const SizedBox(height: 10),
-        TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error), child: const Text('حذف الحساب')),
-      ],
-    ));
-    if (accepted == true && password.text.isNotEmpty) {
-      try {
-        await _api.deleteMyAccount(token: widget.session.token, password: password.text);
-        if (mounted) {
-          onAccountDeleted();
-          Navigator.of(context).popUntil((route) => route.isFirst);
-        }
-      } on ApiException catch (e) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    try {
+      final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('حذف الحساب نهائياً'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('سيتم تعطيل حسابك نهائياً وإزالة بياناته الشخصية. ستبقى رسائلك واستطلاعاتك السابقة في المحادثات باسم «حساب محذوف». لا يمكن التراجع عن العملية.'),
+          const SizedBox(height: 10),
+          TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error), child: const Text('حذف الحساب')),
+        ],
+      ));
+      if (accepted != true || password.text.isEmpty) return;
+      await _api.deleteMyAccount(token: widget.session.token, password: password.text);
+      if (mounted) {
+        widget.onAccountDeleted();
+        Navigator.of(context).popUntil((route) => route.isFirst);
       }
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      password.dispose();
     }
-    password.dispose();
   }
 
   Future<void> _saveSecurity() async {
@@ -3343,8 +3391,11 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث سؤال الأمان وإجابته بأمان.')));
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } finally { if (mounted) setState(() => _saving = false); }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('الملف الشخصي والأمان')),
@@ -3358,10 +3409,23 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
         const SizedBox(height: 14),
         TextField(controller: _name, maxLength: 40, decoration: const InputDecoration(labelText: 'اسم العرض')),
         const SizedBox(height: 10),
+        Row(children: [
+          Expanded(child: TextField(controller: _publicId, maxLength: 3, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'المعرف الرقمي (3 أرقام)'))),
+          const SizedBox(width: 8),
+          IconButton.filled(onPressed: _savePublicId, tooltip: 'حفظ المعرف', icon: const Icon(Icons.save_outlined)),
+        ]),
+        const SizedBox(height: 10),
         TextField(controller: _bio, maxLength: 160, maxLines: 3, decoration: const InputDecoration(labelText: 'الوصف')),
         const SizedBox(height: 10),
         SizedBox(width: double.infinity, child: FilledButton(onPressed: _saving ? null : _saveProfile, child: const Text('حفظ الملف الشخصي'))),
       ]))),
+      Card(child: ListTile(
+        leading: const Icon(Icons.block_outlined),
+        title: const Text('الحسابات المحظورة'),
+        subtitle: const Text('عرض الحسابات التي حظرتها وإلغاء الحظر عنها.'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BlockedUsersScreen(session: widget.session))),
+      )),
       Card(child: ListTile(
         leading: const Icon(Icons.password),
         title: const Text('تغيير كلمة المرور'),

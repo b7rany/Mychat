@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
 import '../services/realtime_service.dart';
-import 'conversations.dart';
+import 'conversations.dart' hide ApiException;
 
 typedef SessionCallback = void Function(AuthSession session);
 
@@ -845,7 +845,7 @@ class _AdminGroupsScreenState extends State<_AdminGroupsScreen> {
           title: Text(group['title'] as String? ?? 'مجموعة'),
           subtitle: Text('${group['isPublic'] == true ? 'عامة' : 'خاصة'} • $count عضو • ${group['isActive'] == true ? 'نشطة' : 'متوقفة'}'),
           onTap: () => _edit(group),
-          trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [
+          trailing: Wrap(children: [
             IconButton(tooltip: 'إدارة الأدوار', onPressed: () => Navigator.push(context, MaterialPageRoute(
               builder: (_) => _AdminGroupMembersScreen(session: widget.session, groupId: group['id'] as String, groupTitle: group['title'] as String? ?? 'مجموعة'))),
               icon: const Icon(Icons.manage_accounts_outlined)),
