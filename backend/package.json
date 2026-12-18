@@ -12,7 +12,8 @@
     "start": "node dist/server.js",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
-    "admin:bootstrap": "tsx src/bootstrap-admin.ts"
+    "admin:bootstrap": "tsx src/bootstrap-admin.ts",
+    "admin:reset-password": "tsx src/reset-admin-password.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.13.0",
