@@ -1,27 +1,48 @@
 import 'dotenv/config';
 import bcrypt from 'bcryptjs';
+import { randomBytes, randomInt } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
+async function createUnusedPublicId(): Promise<string> {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const candidate = String(randomInt(100, 1000));
+    const existing = await prisma.user.findUnique({
+      where: { publicId: candidate },
+      select: { id: true }
+    });
+    if (!existing) return candidate;
+  }
+  throw new Error('NO_AVAILABLE_PUBLIC_ID');
+}
+
 async function main() {
   const username = process.env.ADMIN_USERNAME ?? 'admin';
-  const newPassword = process.env.ADMIN_RESET_PASSWORD;
-  if (!newPassword || newPassword.length < 12) {
-    throw new Error('Set ADMIN_RESET_PASSWORD to a new password of at least 12 characters.');
-  }
-
   const admin = await prisma.user.findUnique({ where: { username } });
   if (!admin || admin.role !== 'ADMIN') {
     throw new Error('ADMIN_ACCOUNT_NOT_FOUND');
   }
 
+  const publicId = admin.publicId ?? await createUnusedPublicId();
+  const newPassword = randomBytes(24).toString('base64url');
   const passwordHash = await bcrypt.hash(newPassword, 12);
+
   await prisma.user.update({
     where: { id: admin.id },
-    data: { passwordHash, forcePasswordChange: true, isActive: true }
+    data: {
+      publicId,
+      passwordHash,
+      forcePasswordChange: true,
+      isActive: true
+    }
   });
-  console.log('Administrator password reset successfully. A password change is required at next sign-in.');
+
+  console.log('ADMIN_RECOVERY_SUCCESS');
+  console.log(`ADMIN_USERNAME=${username}`);
+  console.log(`ADMIN_PUBLIC_ID=${publicId}`);
+  console.log(`ADMIN_TEMPORARY_PASSWORD=${newPassword}`);
+  console.log('Change the temporary password immediately after signing in.');
 }
 
 main()
