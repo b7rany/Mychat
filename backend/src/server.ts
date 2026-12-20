@@ -723,7 +723,7 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
 
-  const user = await prisma.user.findUnique({ where: { username: parsed.data.username } });
+  const user = await prisma.user.findFirst({ where: { OR: [{ username: parsed.data.username }, { publicId: parsed.data.username }] } });
   if (!user || !user.isActive || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) {
     return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
   }
