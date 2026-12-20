@@ -111,7 +111,7 @@ jobs:
 
       - name: Validate production API URL
         env:
-          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          API_BASE_URL: https://mychat-8aig.onrender.com
         run: |
           if [ -z "$API_BASE_URL" ]; then
             echo "::error::Add the API_BASE_URL GitHub Actions secret with your deployed HTTPS API address before building an APK."
@@ -133,7 +133,7 @@ jobs:
 
       - name: Build debug APK
         env:
-          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          API_BASE_URL: https://mychat-8aig.onrender.com
         run: flutter build apk --debug --verbose --dart-define=API_BASE_URL="$API_BASE_URL"
 
       - name: Upload APK
