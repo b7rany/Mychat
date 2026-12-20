@@ -61,15 +61,19 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       final session = await AuthService().login(_username.text, _password.text);
       if (!mounted) return;
+      var authenticatedSession = session;
       if (session.mustChangePassword) {
         final ok = await Navigator.push<bool>(context, MaterialPageRoute(
           builder: (_) => ChangePasswordScreen(session: session, initialPassword: _password.text)));
         if (ok != true || !mounted) return;
-        widget.onAuthenticated(AuthSession(token: session.token, userId: session.userId, username: session.username,
-          displayName: session.displayName, role: session.role, publicId: session.publicId, mustChangePassword: false));
-      } else {
-        widget.onAuthenticated(session);
+        authenticatedSession = AuthSession(token: session.token, userId: session.userId, username: session.username,
+          displayName: session.displayName, role: session.role, publicId: session.publicId, mustChangePassword: false);
       }
+      if (!mounted) return;
+      // LoginScreen was pushed over WelcomeScreen. Remove it before switching
+      // the app's root home to the authenticated dashboard.
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      widget.onAuthenticated(authenticatedSession);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally { if (mounted) setState(() => _busy = false); }
