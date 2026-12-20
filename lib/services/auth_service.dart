@@ -54,7 +54,7 @@ class AuthService {
   final http.Client _client;
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8080',
+    defaultValue: 'https://mychat-8aig.onrender.com',
   );
 
   Uri _uri(String path) => Uri.parse('$baseUrl$path');
