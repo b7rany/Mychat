@@ -56,6 +56,8 @@ async function sendPushToUsers(userIds: string[], title: string, body: string, d
   }
 }
 const app = express();
+// Render terminates TLS and forwards requests through one trusted proxy hop.
+app.set('trust proxy', 1);
 const mediaDir = path.resolve(process.env.MEDIA_DIR ?? './uploads');
 mkdirSync(mediaDir, { recursive: true });
 const allowedMedia = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime', 'application/pdf', 'text/plain', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'audio/mp4', 'audio/aac', 'audio/mpeg', 'audio/ogg', 'audio/wav', 'audio/webm']);
