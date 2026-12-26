@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -139,7 +139,7 @@ jobs:
         run: flutter build apk --debug --verbose --dart-define=API_BASE_URL="$API_BASE_URL"
 
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: esterahaati-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
