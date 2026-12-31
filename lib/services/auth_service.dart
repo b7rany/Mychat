@@ -798,6 +798,17 @@ class AuthService {
     await _authorizedPatch('/api/admin/groups/$groupId/members/$userId/role', token, {'role': role});
   }
 
+  Future<String> adminCreateGroup(String token, String title, String description, {bool isPublic = true}) async {
+    final result = await _authorizedPost('/api/admin/groups', token, {
+      'title': title, 'description': description, 'isPublic': isPublic,
+    });
+    return (result['group'] as Map<String, dynamic>)['id'] as String;
+  }
+
+  Future<void> adminRemoveGroupMember(String token, String groupId, String userId) async {
+    await _authorizedDelete('/api/admin/groups/$groupId/members/$userId', token);
+  }
+
   Future<List<dynamic>> adminGroups(String token) async =>
       (await _authorizedGet('/api/admin/groups', token))['groups'] as List<dynamic>;
 
