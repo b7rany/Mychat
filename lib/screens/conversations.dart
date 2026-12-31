@@ -3260,58 +3260,87 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('الملف الشخصي والأمان')),
-    body: _loading ? const Center(child: CircularProgressIndicator()) : ListView(padding: const EdgeInsets.all(18), children: [
-      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
-        CircleAvatar(radius: 34, child: Text(_emoji, style: const TextStyle(fontSize: 34))),
-        const SizedBox(height: 12),
-        const Align(alignment: Alignment.centerRight, child: Text('اختر صورة رمزية')),
-        const SizedBox(height: 8),
-        Wrap(spacing: 8, runSpacing: 8, children: _emojis.map((e) => ChoiceChip(label: Text(e, style: const TextStyle(fontSize: 22)), selected: _emoji == e, onSelected: (_) => setState(() => _emoji = e))).toList()),
-        const SizedBox(height: 14),
-        TextField(controller: _name, maxLength: 40, decoration: const InputDecoration(labelText: 'اسم العرض')),
-        const SizedBox(height: 10),
-        Row(children: [
-          Expanded(child: TextField(controller: _publicId, maxLength: 3, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'المعرف الرقمي (3 أرقام)'))),
-          const SizedBox(width: 8),
-          IconButton.filled(onPressed: _savePublicId, tooltip: 'حفظ المعرف', icon: const Icon(Icons.save_outlined)),
+    appBar: AppBar(title: const Text('إعدادات الحساب')),
+    body: _loading
+      ? const Center(child: CircularProgressIndicator())
+      : ListView(padding: const EdgeInsets.all(18), children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('تغيير اسمي المعروض',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _name,
+                    maxLength: 40,
+                    decoration: const InputDecoration(labelText: 'الاسم المعروض الجديد'),
+                  ),
+                  const SizedBox(height: 8),
+                  FilledButton(
+                    onPressed: _saving ? null : _saveProfile,
+                    child: const Text('حفظ الاسم المعروض'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.password),
+              title: const Text('تغيير كلمة السر'),
+              subtitle: const Text('تحديث كلمة مرور حسابك بعد التحقق من الحالية.'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _changePassword,
+            ),
+          ),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('تغيير السؤال السري مع الإجابة',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _currentPassword,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'كلمة السر الحالية'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _question,
+                    maxLength: 200,
+                    decoration: const InputDecoration(labelText: 'السؤال السري الجديد'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _answer,
+                    obscureText: true,
+                    maxLength: 200,
+                    decoration: const InputDecoration(labelText: 'الإجابة السرية الجديدة'),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton(
+                    onPressed: _saving ? null : _saveSecurity,
+                    child: const Text('حفظ السؤال والإجابة'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: Icon(Icons.delete_forever, color: Theme.of(context).colorScheme.error),
+              title: Text('حذف حسابي', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              subtitle: const Text('حذف الحساب بعد تأكيد كلمة السر.'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _deleteAccount,
+            ),
+          ),
         ]),
-        const SizedBox(height: 10),
-        TextField(controller: _bio, maxLength: 160, maxLines: 3, decoration: const InputDecoration(labelText: 'الوصف')),
-        const SizedBox(height: 10),
-        SizedBox(width: double.infinity, child: FilledButton(onPressed: _saving ? null : _saveProfile, child: const Text('حفظ الملف الشخصي'))),
-      ]))),
-      Card(child: ListTile(
-        leading: const Icon(Icons.block_outlined),
-        title: const Text('الحسابات المحظورة'),
-        subtitle: const Text('عرض الحسابات التي حظرتها وإلغاء الحظر عنها.'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BlockedUsersScreen(session: widget.session))),
-      )),
-      Card(child: ListTile(
-        leading: const Icon(Icons.password),
-        title: const Text('تغيير كلمة المرور'),
-        subtitle: const Text('تحديث كلمة مرور الحساب والتحقق منها.'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: _changePassword,
-      )),
-      Card(child: ListTile(
-        leading: Icon(Icons.delete_forever, color: Theme.of(context).colorScheme.error),
-        title: Text('حذف الحساب نهائياً', style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        subtitle: const Text('يتطلب تأكيد كلمة المرور.'),
-        onTap: _deleteAccount,
-      )),
-      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('تغيير سؤال الأمان', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
-        TextField(controller: _currentPassword, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
-        const SizedBox(height: 10),
-        TextField(controller: _question, maxLength: 200, decoration: const InputDecoration(labelText: 'سؤال الأمان الجديد')),
-        const SizedBox(height: 10),
-        TextField(controller: _answer, obscureText: true, maxLength: 200, decoration: const InputDecoration(labelText: 'إجابة الأمان الجديدة')),
-        const SizedBox(height: 10),
-        FilledButton(onPressed: _saving ? null : _saveSecurity, child: const Text('تحديث سؤال الأمان')),
-      ]))),
-    ]),
   );
 }
