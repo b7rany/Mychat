@@ -4,77 +4,31 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
-function required(name: string): string {
-  const value = process.env[name]?.trim();
-  if (!value) throw new Error(`Set ${name} in the server secret environment before provisioning administrators.`);
-  return value;
-}
-
-function validatePassword(name: string, value: string): void {
-  if (!/^\d{4,10}$/.test(value)) {
-    throw new Error(`${name} must contain 4 to 10 digits.`);
-  }
-}
-
 async function main() {
-  const adminPassword = required('REQUESTED_ADMIN_PASSWORD');
-  const adminAnswer = required('REQUESTED_ADMIN_SECURITY_ANSWER');
-  const managerPassword = required('ARABIC_ADMIN_PASSWORD');
-  const managerAnswer = required('ARABIC_ADMIN_SECURITY_ANSWER');
-  validatePassword('REQUESTED_ADMIN_PASSWORD', adminPassword);
-  validatePassword('ARABIC_ADMIN_PASSWORD', managerPassword);
+  const username = process.env.ADMIN_USERNAME ?? 'admin';
+  const initialPassword = process.env.ADMIN_INITIAL_PASSWORD;
+  if (!initialPassword || initialPassword.length < 4) {
+    throw new Error('Set ADMIN_INITIAL_PASSWORD in the server secret environment before bootstrapping.');
+  }
 
-  const adminPasswordHash = await bcrypt.hash(adminPassword, 12);
-  const adminAnswerHash = await bcrypt.hash(adminAnswer.normalize('NFKC').toLocaleLowerCase(), 12);
-  const managerPasswordHash = await bcrypt.hash(managerPassword, 12);
-  const managerAnswerHash = await bcrypt.hash(managerAnswer.normalize('NFKC').toLocaleLowerCase(), 12);
+  const existing = await prisma.user.findUnique({ where: { username } });
+  if (existing) {
+    console.log('Administrator already exists; no changes made.');
+    return;
+  }
 
-  await prisma.user.upsert({
-    where: { username: 'admin' },
-    update: {
-      passwordHash: adminPasswordHash,
-      securityQuestion: 'سؤال سري',
-      securityAnswerHash: adminAnswerHash,
-      role: 'ADMIN',
-      forcePasswordChange: false,
-      isActive: true
-    },
-    create: {
-      username: 'admin',
+  const passwordHash = await bcrypt.hash(initialPassword, 12);
+  await prisma.user.create({
+    data: {
+      username,
       displayName: 'مدير استراحتي',
-      passwordHash: adminPasswordHash,
-      securityQuestion: 'سؤال سري',
-      securityAnswerHash: adminAnswerHash,
+      passwordHash,
       role: 'ADMIN',
-      forcePasswordChange: false,
+      forcePasswordChange: true,
       isActive: true
     }
   });
-
-  await prisma.user.upsert({
-    where: { username: 'مدير' },
-    update: {
-      displayName: 'مدير',
-      passwordHash: managerPasswordHash,
-      securityQuestion: 'اسم صديق',
-      securityAnswerHash: managerAnswerHash,
-      role: 'ADMIN',
-      forcePasswordChange: false,
-      isActive: true
-    },
-    create: {
-      username: 'مدير',
-      displayName: 'مدير',
-      passwordHash: managerPasswordHash,
-      securityQuestion: 'اسم صديق',
-      securityAnswerHash: managerAnswerHash,
-      role: 'ADMIN',
-      forcePasswordChange: false,
-      isActive: true
-    }
-  });
-
-  console.log('Requested administrator accounts provisioned. Passwords and recovery answers are stored as bcrypt hashes.');
+  console.log('Initial administrator created. Change the temporary password on first sign-in.');
 }
 
 main()
