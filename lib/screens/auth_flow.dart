@@ -13,7 +13,7 @@ class WelcomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('استراحتي'), actions: [IconButton(onPressed: onSettingsTap, icon: const Icon(Icons.settings_outlined))]),
+    appBar: AppBar(title: const Text('دردشتى'), actions: [IconButton(onPressed: onSettingsTap, icon: const Icon(Icons.settings_outlined))]),
     body: SafeArea(child: Center(child: SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: Column(
@@ -21,10 +21,10 @@ class WelcomeScreen extends StatelessWidget {
           const SizedBox(height: 30),
           Icon(Icons.forum_rounded, size: 76, color: Theme.of(context).colorScheme.primary),
           const SizedBox(height: 18),
-          Text('استراحتي', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold)),
+          Text('دردشتى', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold)),
           const Text('مساحتك للتواصل والمحادثات الجماعية'),
           const SizedBox(height: 32),
-          _MenuButton(icon: Icons.login, title: 'تسجيل الدخول', subtitle: 'ادخل بمعرفك الرقمي أو اسم المدير',
+          _MenuButton(icon: Icons.login, title: 'تسجيل الدخول', subtitle: 'ادخل بمعرفك الرقمي أو اسم المستخدم',
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LoginScreen(onAuthenticated: onAuthenticated)))),
           _MenuButton(icon: Icons.person_add_alt_1, title: 'إنشاء حساب جديد', subtitle: 'انضم دون الحاجة إلى رقم هاتف',
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RegisterScreen()))),
@@ -45,7 +45,12 @@ class LoginScreen extends StatefulWidget {
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
+enum _ServerConnectionState { connecting, connected, failed }
+
 class _LoginScreenState extends State<LoginScreen> {
+  _ServerConnectionState _serverState = _ServerConnectionState.connecting;
+  Timer? _serverTimer;
+  bool _checkingServer = false;
   final _form = GlobalKey<FormState>();
   final _username = TextEditingController();
   final _password = TextEditingController();
@@ -83,8 +88,8 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) => _AuthPage(title: 'تسجيل الدخول', child: Form(
     key: _form,
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      TextFormField(controller: _username, decoration: const InputDecoration(labelText: 'المعرف الرقمي أو اسم المستخدم', prefixIcon: Icon(Icons.badge_outlined)),
-        validator: (v) => v == null || v.trim().isEmpty ? 'أدخل المعرف أو اسم المستخدم' : null),
+      TextFormField(controller: _username, decoration: const InputDecoration(labelText: 'المعرف الرقمي (3 أرقام) أو اسم المستخدم', prefixIcon: Icon(Icons.badge_outlined)),
+        validator: (v) => v == null || v.trim().isEmpty ? 'أدخل المعرف الرقمي أو اسم المستخدم' : null),
       const SizedBox(height: 14),
       TextFormField(controller: _password, obscureText: _hide, decoration: InputDecoration(labelText: 'كلمة المرور',
         prefixIcon: const Icon(Icons.lock_outline), suffixIcon: IconButton(onPressed: () => setState(() => _hide = !_hide), icon: Icon(_hide ? Icons.visibility : Icons.visibility_off))),
@@ -456,7 +461,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('لوحة إدارة استراحتي'),
+      title: const Text('لوحة إدارة دردشتى'),
       actions: [
         IconButton(onPressed: widget.onSettingsTap, tooltip: 'المظهر واللغة', icon: const Icon(Icons.palette_outlined)),
         IconButton(onPressed: _load, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
