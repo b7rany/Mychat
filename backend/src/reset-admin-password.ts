@@ -25,7 +25,7 @@ async function main() {
   }
 
   const publicId = admin.publicId ?? await createUnusedPublicId();
-  const newPassword = randomBytes(24).toString('base64url');
+  const newPassword = String(randomInt(1_000_000_000, 10_000_000_000));
   const passwordHash = await bcrypt.hash(newPassword, 12);
 
   await prisma.user.update({
