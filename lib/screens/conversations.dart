@@ -136,10 +136,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     }
     final action = await showModalBottomSheet<String>(context: context, showDragHandle: true,
       builder: (sheet) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(leading: const Icon(Icons.notifications_off_outlined), title: Text(isMuted ? 'إلغاء كتم المحادثة' : 'كتم المحادثة'), onTap: () => Navigator.pop(sheet, 'MUTE')),
+        ListTile(leading: const Icon(Icons.notifications_off_outlined), title: Text(isMuted ? 'إلغاء الكتم على هذا الجهاز' : 'كتم على هذا الجهاز'), onTap: () => Navigator.pop(sheet, 'MUTE')),
         if (item['type'] == 'PRIVATE' && otherUserId != null)
           ListTile(leading: const Icon(Icons.block, color: Colors.red), title: const Text('حظر المستخدم'), onTap: () => Navigator.pop(sheet, 'BLOCK')),
-        ListTile(leading: const Icon(Icons.delete_outline, color: Colors.red), title: const Text('حذف من القائمة'), onTap: () => Navigator.pop(sheet, 'DELETE')),
+        ListTile(leading: const Icon(Icons.delete_outline, color: Colors.red), title: const Text('حذف من القائمة على هذا الجهاز'), onTap: () => Navigator.pop(sheet, 'DELETE')),
       ])));
     if (action == null || !mounted) return;
     try {
@@ -397,7 +397,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                     child: ListTile(
                     leading: CircleAvatar(child: Icon(group ? Icons.groups : Icons.person)),
                     title: Text(title.isEmpty ? 'محادثة' : title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(last?['content'] as String? ?? (group ? 'مجموعة جديدة' : 'ابدأ المحادثة'),
+                    subtitle: Text(
+                      (_mutedConversationIds.contains(item['id']) ? 'مكتومة على هذا الجهاز • ' : '') +
+                        (last?['content'] as String? ?? (group ? 'مجموعة جديدة' : 'ابدأ المحادثة')),
                       maxLines: 1, overflow: TextOverflow.ellipsis),
                     trailing: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 180),
