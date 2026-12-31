@@ -33,7 +33,7 @@ async function main() {
     where: { username: 'admin' },
     update: {
       passwordHash: adminPasswordHash,
-      securityQuestion: 'سؤال سري',
+      securityQuestion: 'ما إجابة السؤال السري؟',
       securityAnswerHash: adminAnswerHash,
       role: 'ADMIN',
       forcePasswordChange: false,
@@ -43,7 +43,7 @@ async function main() {
       username: 'admin',
       displayName: 'مدير استراحتي',
       passwordHash: adminPasswordHash,
-      securityQuestion: 'سؤال سري',
+      securityQuestion: 'ما إجابة السؤال السري؟',
       securityAnswerHash: adminAnswerHash,
       role: 'ADMIN',
       forcePasswordChange: false,
