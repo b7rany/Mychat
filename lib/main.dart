@@ -25,7 +25,7 @@ Future<void> main() async {
   runApp(const EsterahtiApp());
 }
 
-class EsterahtiApp extends StatefulWidget {
+class _ReleaseNoteItem extends StatelessWidget {\n  const _ReleaseNoteItem({required this.icon, required this.title, required this.description});\n  final IconData icon;\n  final String title;\n  final String description;\n\n  @override\n  Widget build(BuildContext context) => Padding(\n    padding: const EdgeInsets.only(bottom: 12),\n    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [\n      Icon(icon, size: 21, color: Theme.of(context).colorScheme.primary),\n      const SizedBox(width: 10),\n      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [\n        Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),\n        Text(description),\n      ])),\n    ]),\n  );\n}\n\nclass EsterahtiApp extends StatefulWidget {
   const EsterahtiApp({super.key});
   @override
   State<EsterahtiApp> createState() => _EsterahtiAppState();
@@ -41,7 +41,7 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
   @override
   void initState() {
     super.initState();
-    _loadPreferences();
+    _loadPreferences();\n    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _showWhatsNew(); });
   }
 
   @override
@@ -49,6 +49,68 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
     unawaited(_pushTokenRefresh?.cancel());
     unawaited(_pushOpenSubscription?.cancel());
     super.dispose();
+  }
+
+  Future<void> _showWhatsNew({bool force = false}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final info = await PackageInfo.fromPlatform();
+    final buildKey = 'whats_new_seen_build';
+    final seenBuild = prefs.getString(buildKey);
+    if (!force && seenBuild == info.buildNumber) return;
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.auto_awesome_rounded, size: 34),
+        title: const Text('ما الجديد في دردشتى؟'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('الإصدار ${info.version} (${info.buildNumber})',
+                style: Theme.of(context).textTheme.labelLarge),
+              const SizedBox(height: 14),
+              const Text('أهم المزايا والتحديثات',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 10),
+              const _ReleaseNoteItem(
+                icon: Icons.chat_bubble_outline,
+                title: 'تجربة دردشة محسّنة',
+                description: 'تحسينات على تجربة المحادثات والتنقل داخل التطبيق.',
+              ),
+              const _ReleaseNoteItem(
+                icon: Icons.wifi_tethering,
+                title: 'حالة اتصال الخادم',
+                description: 'عرض حالة الاتصال بوضوح مع تحديث تلقائي وإمكانية إعادة الفحص.',
+              ),
+              const _ReleaseNoteItem(
+                icon: Icons.palette_outlined,
+                title: 'هوية دردشتى',
+                description: 'تحديث اسم التطبيق وأيقونته.',
+              ),
+              const _ReleaseNoteItem(
+                icon: Icons.build_circle_outlined,
+                title: 'تحسينات عامة',
+                description: 'إصلاحات وتحسينات للاستقرار وسهولة الاستخدام.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await prefs.setString(buildKey, info.buildNumber);
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
+            },
+            child: const Text('حسنًا، فهمت'),
+          ),
+        ],
+      ),
+    );
+    // A dismissed dialog is considered seen too, so it will not interrupt again.
+    await prefs.setString(buildKey, info.buildNumber);
   }
 
   Future<void> _loadPreferences() async {
@@ -259,7 +321,7 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('المظهر واللغة', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            const Text('المظهر واللغة', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),\n            ListTile(\n              contentPadding: EdgeInsets.zero,\n              leading: const Icon(Icons.new_releases_outlined),\n              title: const Text('ما الجديد؟'),\n              subtitle: const Text('عرض مزايا وتحديثات الإصدار الحالي'),\n              onTap: () { Navigator.pop(sheetContext); _showWhatsNew(force: true); },\n            ),
             const SizedBox(height: 16),
             const Text('المظهر'),
             Wrap(spacing: 8, children: [
