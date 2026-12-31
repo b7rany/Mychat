@@ -59,6 +59,18 @@ class AuthService {
 
   Uri _uri(String path) => Uri.parse('$baseUrl$path');
 
+  Future<bool> checkServer() async {
+    try {
+      final response = await _client.get(_uri('/health'))
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) return false;
+      final data = jsonDecode(response.body);
+      return data is Map<String, dynamic> && data['status'] == 'ok';
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async {
     late http.Response response;
     try {
