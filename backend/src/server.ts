@@ -977,6 +977,20 @@ async function activeMembership(conversationId: string, userId: string) {
 app.post('/api/rooms/general/enter', authenticate, asyncRoute(async (req, res) => {
   const result = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(731904221)`;
+    const defaultRooms = ['غرفة التعارف', 'غرفة الأصدقاء', 'غرفة النقاش', 'غرفة الهوايات', 'غرفة الألعاب'];
+    for (const title of defaultRooms) {
+      let defaultRoom = await tx.conversation.findFirst({
+        where: { type: 'GROUP', title, isActive: true },
+        orderBy: { createdAt: 'asc' }, select: { id: true }
+      });
+      if (!defaultRoom) {
+        defaultRoom = await tx.conversation.create({
+          data: { type: 'GROUP', title, description: 'غرفة افتراضية لجميع الأعضاء.',
+            isPublic: true, createdById: req.auth!.userId },
+          select: { id: true }
+        });
+      }
+    }
     let room = await tx.conversation.findFirst({
       where: { type: 'GROUP', title: 'الغرفة العامة', isActive: true },
       orderBy: { createdAt: 'asc' }, select: { id: true, title: true }
@@ -3195,6 +3209,37 @@ app.patch('/api/admin/groups/:id/members/:userId/role', authenticate, asyncRoute
     });
   });
   return res.json({ success: true, role: parsed.data.role });
+}));
+
+app.post('/api/admin/groups', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const parsed = z.object({ title: z.string().trim().min(2).max(80),
+    description: z.string().trim().max(300).optional(), isPublic: z.boolean().optional().default(true) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const group = await prisma.conversation.create({
+    data: { type: 'GROUP', title: parsed.data.title, description: parsed.data.description,
+      isPublic: parsed.data.isPublic, createdById: req.auth!.userId,
+      members: { create: { userId: req.auth!.userId, role: 'OWNER' } } },
+    select: { id: true, title: true, description: true, isPublic: true, isActive: true }
+  });
+  return res.status(201).json({ group });
+}));
+
+app.delete('/api/admin/groups/:id/members/:userId', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const conversationId = String(req.params.id), userId = String(req.params.userId);
+  const group = await prisma.conversation.findFirst({ where: { id: conversationId, type: 'GROUP', isActive: true }, select: { id: true } });
+  if (!group) return res.status(404).json({ error: 'GROUP_NOT_FOUND' });
+  const membership = await prisma.conversationMember.findUnique({
+    where: { conversationId_userId: { conversationId, userId } }, select: { leftAt: true }
+  });
+  if (!membership || membership.leftAt !== null) return res.status(404).json({ error: 'MEMBER_NOT_FOUND' });
+  await prisma.conversationMember.update({
+    where: { conversationId_userId: { conversationId, userId } },
+    data: { leftAt: new Date(), isMuted: false, canPin: false, canPttDirectly: false, pttMuted: false, pttBlockedUntil: null }
+  });
+  await evictUserFromConversation(conversationId, userId);
+  return res.json({ success: true });
 }));
 
 app.get('/api/admin/groups', authenticate, asyncRoute(async (req, res) => {
