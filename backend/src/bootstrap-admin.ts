@@ -7,8 +7,8 @@ const prisma = new PrismaClient();
 async function main() {
   const username = process.env.ADMIN_USERNAME ?? 'admin';
   const initialPassword = process.env.ADMIN_INITIAL_PASSWORD;
-  if (!initialPassword || initialPassword.length < 4) {
-    throw new Error('Set ADMIN_INITIAL_PASSWORD in the server secret environment before bootstrapping.');
+  if (!initialPassword || !/^\d{4,10}$/.test(initialPassword)) {
+    throw new Error('Set ADMIN_INITIAL_PASSWORD to 4-10 digits in the server secret environment before bootstrapping.');
   }
 
   const existing = await prisma.user.findUnique({ where: { username } });

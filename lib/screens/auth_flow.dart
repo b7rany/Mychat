@@ -135,8 +135,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
         validator: (v) => v == null || !RegExp(r'^\d{3}$').hasMatch(v.trim()) ? 'المعرف يجب أن يتكون من ثلاثة أرقام' : null),
       TextFormField(controller: _name, maxLength: 40, decoration: const InputDecoration(labelText: 'اسم العرض', prefixIcon: Icon(Icons.person_outline)),
         validator: (v) => v == null || v.trim().isEmpty ? 'أدخل اسم العرض' : null),
-      TextFormField(controller: _password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور', prefixIcon: Icon(Icons.lock_outline)),
-        validator: (v) => v == null || v.length < 8 ? 'كلمة المرور يجب ألا تقل عن 8 أحرف' : null),
+      TextFormField(controller: _password, obscureText: true, keyboardType: TextInputType.number, maxLength: 10,
+        decoration: const InputDecoration(labelText: 'كلمة المرور (4 إلى 10 أرقام)', prefixIcon: Icon(Icons.lock_outline)),
+        validator: (v) => v == null || !RegExp(r'^\d{4,10}$').hasMatch(v) ? 'كلمة المرور يجب أن تتكون من 4 إلى 10 أرقام' : null),
       TextFormField(controller: _question, decoration: const InputDecoration(labelText: 'سؤال الأمان', prefixIcon: Icon(Icons.help_outline)),
         validator: (v) => v == null || v.trim().length < 5 ? 'أدخل سؤال أمان واضحاً' : null),
       TextFormField(controller: _answer, decoration: const InputDecoration(labelText: 'إجابة سؤال الأمان', prefixIcon: Icon(Icons.key_outlined)),
@@ -164,7 +165,10 @@ class _RecoveryScreenState extends State<RecoveryScreen> {
   void dispose() { _id.dispose(); _answer.dispose(); _password.dispose(); super.dispose(); }
 
   Future<void> _loadQuestion() async {
-    if (!RegExp(r'^\d{3}$').hasMatch(_id.text.trim())) { setState(() => _error = 'أدخل المعرف المكوّن من ثلاثة أرقام.'); return; }
+    if (_id.text.trim().isEmpty || _id.text.trim().length > 40) {
+      setState(() => _error = 'أدخل المعرف الرقمي أو اسم المستخدم.');
+      return;
+    }
     setState(() { _busy = true; _error = null; });
     try {
       final q = await AuthService().recoveryQuestion(_id.text.trim());
@@ -174,12 +178,13 @@ class _RecoveryScreenState extends State<RecoveryScreen> {
   }
 
   Future<void> _recover() async {
-    if (_answer.text.trim().length < 2 || _password.text.length < 10) {
-      setState(() => _error = 'أدخل الإجابة وكلمة مرور جديدة من 10 أحرف على الأقل.'); return;
+    if (_answer.text.trim().length < 2 || !RegExp(r'^\d{4,10}$').hasMatch(_password.text)) {
+      setState(() => _error = 'أدخل الإجابة وكلمة مرور جديدة من 4 إلى 10 أرقام.');
+      return;
     }
     setState(() { _busy = true; _error = null; });
     try {
-      await AuthService().recover(publicId: _id.text.trim(), securityAnswer: _answer.text.trim(), newPassword: _password.text);
+      await AuthService().recover(identifier: _id.text.trim(), securityAnswer: _answer.text.trim(), newPassword: _password.text);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تغيير كلمة المرور. يمكنك تسجيل الدخول.')));
       Navigator.pop(context);
@@ -190,14 +195,15 @@ class _RecoveryScreenState extends State<RecoveryScreen> {
   @override
   Widget build(BuildContext context) => _AuthPage(title: 'استعادة الحساب', child: Column(
     crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      TextField(controller: _id, maxLength: 3, keyboardType: TextInputType.number,
-        decoration: const InputDecoration(labelText: 'المعرف الرقمي', prefixIcon: Icon(Icons.badge_outlined))),
+      TextField(controller: _id, maxLength: 40,
+        decoration: const InputDecoration(labelText: 'المعرف الرقمي أو اسم المستخدم', prefixIcon: Icon(Icons.badge_outlined))),
       if (_question == null)
         FilledButton(onPressed: _busy ? null : _loadQuestion, child: Text(_busy ? 'جارٍ التحقق...' : 'عرض سؤال الأمان'))
       else ...[
         Card(child: Padding(padding: const EdgeInsets.all(14), child: Text(_question!, style: const TextStyle(fontWeight: FontWeight.bold)))),
         TextField(controller: _answer, decoration: const InputDecoration(labelText: 'إجابة سؤال الأمان')),
-        TextField(controller: _password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة')),
+        TextField(controller: _password, obscureText: true, keyboardType: TextInputType.number, maxLength: 10,
+          decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة (4 إلى 10 أرقام)')),
         const SizedBox(height: 16),
         FilledButton(onPressed: _busy ? null : _recover, child: Text(_busy ? 'جارٍ الاستعادة...' : 'تعيين كلمة المرور')),
       ],
@@ -223,8 +229,9 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   void dispose() { _current.dispose(); _next.dispose(); _confirm.dispose(); super.dispose(); }
 
   Future<void> _submit() async {
-    if (_next.text.length < 10 || _next.text != _confirm.text) {
-      setState(() => _error = 'كلمة المرور الجديدة يجب أن تكون 10 أحرف على الأقل وأن تتطابق مع التأكيد.'); return;
+    if (!RegExp(r'^\d{4,10}$').hasMatch(_next.text) || _next.text != _confirm.text) {
+      setState(() => _error = 'كلمة المرور يجب أن تتكون من 4 إلى 10 أرقام وأن تتطابق مع التأكيد.');
+      return;
     }
     setState(() { _busy = true; _error = null; });
     try {
@@ -241,8 +248,8 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (widget.session.mustChangePassword) const Text('يجب تغيير كلمة المرور المؤقتة قبل استخدام حساب المدير.'),
         TextField(controller: _current, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
-        TextField(controller: _next, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة')),
-        TextField(controller: _confirm, obscureText: true, decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور الجديدة')),
+        TextField(controller: _next, obscureText: true, keyboardType: TextInputType.number, maxLength: 10, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة (4 إلى 10 أرقام)')),
+        TextField(controller: _confirm, obscureText: true, keyboardType: TextInputType.number, maxLength: 10, decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور الجديدة')),
         if (_error != null) _ErrorText(_error!),
         const SizedBox(height: 18),
         FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? 'جارٍ الحفظ...' : 'حفظ كلمة المرور')),
