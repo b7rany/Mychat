@@ -80,7 +80,7 @@ async function main() {
         passwordHash: userPasswordHash,
         securityQuestion: 'اسم افضل صديق',
         securityAnswerHash: userAnswerHash,
-        role: 'ADMIN',
+        role: 'MEMBER',
         forcePasswordChange: false,
         isActive: true
       },
@@ -91,7 +91,7 @@ async function main() {
         passwordHash: userPasswordHash,
         securityQuestion: 'اسم افضل صديق',
         securityAnswerHash: userAnswerHash,
-        role: 'ADMIN',
+        role: 'MEMBER',
         forcePasswordChange: false,
         isActive: true
       }
