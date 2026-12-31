@@ -264,6 +264,18 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
             selected: _showRooms, onTap: () => setState(() => _showRooms = true))),
         ]),
       ),
+      if (_showRooms)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
+            child: TextButton.icon(
+              onPressed: _browsePublicGroups,
+              icon: const Icon(Icons.explore_outlined),
+              label: const Text('استعراض المجموعات العامة'),
+            ),
+          ),
+        ),
       Expanded(child: _loading
       ? const Center(child: CircularProgressIndicator())
       : _error != null
