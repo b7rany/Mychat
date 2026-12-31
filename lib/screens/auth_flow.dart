@@ -750,6 +750,28 @@ ${item['note']}'}'),
     }
   }
 
+  Future<void> _adminResetPassword(String id) async {
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('إعادة تعيين كلمة المرور'), content: const Text('سيتم إنشاء كلمة مؤقتة وإنهاء جلسات العضو، وسيلزمه تغييرها عند الدخول التالي.'), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('متابعة'))]));
+    if (ok != true) return;
+    try {
+      final password = await _api.adminResetUserPassword(widget.session.token, id);
+      if (!mounted) return;
+      await showDialog<void>(context: context, builder: (ctx) => AlertDialog(title: const Text('كلمة المرور المؤقتة'), content: SelectableText(password), actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق'))]));
+      await _load();
+    } on ApiException catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))); }
+  }
+  Future<void> _adminResetSecurity(String id) async {
+    final q = TextEditingController(); final ans = TextEditingController();
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('تغيير بيانات الأمان'), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: q, decoration: const InputDecoration(labelText: 'سؤال الأمان الجديد')), TextField(controller: ans, decoration: const InputDecoration(labelText: 'الإجابة الجديدة'))]), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ'))]));
+    if (ok == true) { try { await _api.adminResetSecurityAnswer(widget.session.token, id, question: q.text.trim(), answer: ans.text.trim()); if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث بيانات الأمان.'))); } on ApiException catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))); } }
+    q.dispose(); ans.dispose();
+  }
+  Future<void> _adminDeleteUser(String id) async {
+    final confirm = TextEditingController();
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('حذف حساب العضو'), content: Column(mainAxisSize: MainAxisSize.min, children: [const Text('سيتم تعطيل الحساب وإخفاء بياناته الشخصية مع الاحتفاظ بسجلات المحادثات. اكتب حذف للتأكيد.'), TextField(controller: confirm, decoration: const InputDecoration(labelText: 'اكتب حذف'))]), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(ctx, confirm.text.trim() == 'حذف'), child: const Text('حذف'))]));
+    confirm.dispose(); if (ok != true) return;
+    try { await _api.adminDeleteUser(widget.session.token, id); await _load(); } on ApiException catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))); }
+  }
   Future<void> _action(String id, String action) async {
     try {
       await _api.adminModerateUser(widget.session.token, id, action);
@@ -780,11 +802,19 @@ ${item['note']}'}'),
 اضغط لعرض سجل الإجراءات'),
             isThreeLine: true,
             trailing: PopupMenuButton<String>(
-              onSelected: (value) => _action(id, value),
+              onSelected: (value) {
+                if (value == 'RESET_PASSWORD') { _adminResetPassword(id); }
+                else if (value == 'RESET_SECURITY') { _adminResetSecurity(id); }
+                else if (value == 'DELETE_ACCOUNT') { _adminDeleteUser(id); }
+                else { _action(id, value); }
+              },
               itemBuilder: (_) => [
                 const PopupMenuItem(value: 'WARN', child: Text('تحذير')),
                 PopupMenuItem(value: user['isWriteRestricted'] == true ? 'RESTORE_WRITING' : 'RESTRICT_WRITING', child: Text(user['isWriteRestricted'] == true ? 'رفع تقييد الكتابة' : 'تقييد الكتابة')),
                 PopupMenuItem(value: user['isActive'] == true ? 'BAN' : 'UNBAN', child: Text(user['isActive'] == true ? 'حظر الحساب' : 'إعادة التفعيل')),
+                const PopupMenuItem(value: 'RESET_PASSWORD', child: Text('إعادة تعيين كلمة المرور')),
+                const PopupMenuItem(value: 'RESET_SECURITY', child: Text('تغيير سؤال وإجابة الأمان')),
+                const PopupMenuItem(value: 'DELETE_ACCOUNT', child: Text('حذف حساب العضو')),
               ],
             ),
           ));
