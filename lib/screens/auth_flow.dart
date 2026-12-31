@@ -798,8 +798,7 @@ ${item['note']}'}'),
           return Card(child: ListTile(
             onTap: () => _history(id, user['displayName'] as String? ?? 'عضو'),
             title: Text('${user['displayName']} • ${user['publicId'] ?? '—'}'),
-            subtitle: Text('${user['isActive'] == true ? 'نشط' : 'محظور'} • ${user['isWriteRestricted'] == true ? 'مقيّد الكتابة' : 'الكتابة متاحة'} • تحذيرات: ${user['warningCount'] ?? 0}
-اضغط لعرض سجل الإجراءات'),
+            subtitle: Text('${user['isActive'] == true ? 'نشط' : 'محظور'} • ${user['isWriteRestricted'] == true ? 'مقيّد الكتابة' : 'الكتابة متاحة'} • تحذيرات: ${user['warningCount'] ?? 0}\nاضغط لعرض سجل الإجراءات'),
             isThreeLine: true,
             trailing: PopupMenuButton<String>(
               onSelected: (value) {
@@ -1368,8 +1367,7 @@ class _AdminAnnouncementsScreenState extends State<_AdminAnnouncementsScreen> {
         final item = Map<String, dynamic>.from(_items[index] as Map);
         return Card(child: ListTile(
           title: Text(item['title'] as String? ?? ''),
-          subtitle: Text('${item['body'] ?? ''}
-${item['isActive'] == true ? 'نشط' : 'متوقف'}'),
+          subtitle: Text('${item['body'] ?? ''}\n${item['isActive'] == true ? 'نشط' : 'متوقف'}'),
           isThreeLine: true,
           trailing: IconButton(onPressed: () => _delete(item['id'] as String), icon: const Icon(Icons.delete_outline)),
         ));
