@@ -974,6 +974,62 @@ async function activeMembership(conversationId: string, userId: string) {
   });
 }
 
+app.post('/api/rooms/general/enter', authenticate, asyncRoute(async (req, res) => {
+  const result = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(731904221)`;
+    let room = await tx.conversation.findFirst({
+      where: { type: 'GROUP', title: 'الغرفة العامة', isActive: true },
+      orderBy: { createdAt: 'asc' }, select: { id: true, title: true }
+    });
+    if (!room) {
+      room = await tx.conversation.create({
+        data: { type: 'GROUP', title: 'الغرفة العامة', description: 'المساحة العامة لجميع أعضاء دردشتى.',
+          isPublic: true, createdById: req.auth!.userId,
+          members: { create: { userId: req.auth!.userId, role: 'OWNER' } } },
+        select: { id: true, title: true }
+      });
+      return { room, joined: true };
+    }
+    const previous = await tx.conversationMember.findUnique({
+      where: { conversationId_userId: { conversationId: room.id, userId: req.auth!.userId } },
+      select: { leftAt: true }
+    });
+    if (previous && previous.leftAt !== null) {
+      await tx.conversationMember.update({
+        where: { conversationId_userId: { conversationId: room.id, userId: req.auth!.userId } },
+        data: { joinedAt: new Date(), leftAt: null, role: 'MEMBER', isMuted: false }
+      });
+    } else if (!previous) {
+      await tx.conversationMember.create({ data: { conversationId: room.id, userId: req.auth!.userId } });
+    }
+    return { room, joined: !previous || previous.leftAt !== null };
+  });
+  if (result.joined) await recordGroupJoin(result.room.id, req.auth!.userId);
+  return res.json({ conversationId: result.room.id, title: result.room.title });
+}));
+
+app.post('/api/admin/conversations/:id/enter', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const conversationId = String(req.params.id);
+  const group = await prisma.conversation.findFirst({
+    where: { id: conversationId, type: 'GROUP', isActive: true }, select: { id: true, title: true }
+  });
+  if (!group) return res.status(404).json({ error: 'GROUP_NOT_FOUND' });
+  const previous = await prisma.conversationMember.findUnique({
+    where: { conversationId_userId: { conversationId, userId: req.auth!.userId } }, select: { leftAt: true }
+  });
+  if (previous && previous.leftAt !== null) {
+    await prisma.conversationMember.update({
+      where: { conversationId_userId: { conversationId, userId: req.auth!.userId } },
+      data: { joinedAt: new Date(), leftAt: null, role: 'MEMBER', isMuted: false }
+    });
+  } else if (!previous) {
+    await prisma.conversationMember.create({ data: { conversationId, userId: req.auth!.userId, role: 'MEMBER' } });
+  }
+  if (!previous || previous.leftAt !== null) await recordGroupJoin(conversationId, req.auth!.userId);
+  return res.json({ conversationId, title: group.title });
+}));
+
 app.get('/api/conversations', authenticate, asyncRoute(async (req, res) => {
   const memberships = await prisma.conversationMember.findMany({
     where: { userId: req.auth!.userId, leftAt: null, conversation: { isActive: true } },
