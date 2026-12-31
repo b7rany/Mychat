@@ -335,6 +335,12 @@ class AuthService {
     }
   }
 
+  Future<Map<String, dynamic>> enterGeneralRoom(String token) async =>
+      _authorizedPost('/api/rooms/general/enter', token, {});
+
+  Future<Map<String, dynamic>> adminEnterRoom(String token, String conversationId) async =>
+      _authorizedPost('/api/admin/conversations/$conversationId/enter', token, {});
+
   Future<List<dynamic>> conversations(String token) async =>
       (await _authorizedGet('/api/conversations', token))['conversations'] as List<dynamic>;
 
