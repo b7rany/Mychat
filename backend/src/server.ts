@@ -3168,11 +3168,14 @@ app.get('/api/admin/users', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   const users = await prisma.user.findMany({
-    where: query ? { OR: [
-      { displayName: { contains: query, mode: 'insensitive' } },
-      { publicId: { contains: query } },
-      { username: { contains: query, mode: 'insensitive' } }
-    ] } : {},
+    where: {
+      NOT: { username: { startsWith: 'deleted_' } },
+      ...(query ? { OR: [
+        { displayName: { contains: query, mode: 'insensitive' } },
+        { publicId: { contains: query } },
+        { username: { contains: query, mode: 'insensitive' } }
+      ] } : {})
+    },
     orderBy: { createdAt: 'desc' }, take: 200,
     select: { id: true, publicId: true, username: true, displayName: true, role: true, isActive: true, isWriteRestricted: true, warningCount: true, createdAt: true }
   });
