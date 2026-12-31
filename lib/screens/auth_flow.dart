@@ -58,7 +58,70 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _error;
 
   @override
-  void dispose() { _username.dispose(); _password.dispose(); super.dispose(); }
+  void initState() {
+    super.initState();
+    _checkServer();
+    _serverTimer = Timer.periodic(const Duration(seconds: 15), (_) => _checkServer());
+  }
+
+  Future<void> _checkServer() async {
+    if (_checkingServer) return;
+    _checkingServer = true;
+    if (mounted) setState(() => _serverState = _ServerConnectionState.connecting);
+    final connected = await AuthService().checkServer();
+    if (mounted) {
+      setState(() => _serverState = connected
+          ? _ServerConnectionState.connected
+          : _ServerConnectionState.failed);
+    }
+    _checkingServer = false;
+  }
+
+  Widget _connectionStatus() {
+    final Color color;
+    final String label;
+    switch (_serverState) {
+      case _ServerConnectionState.connected:
+        color = Colors.green;
+        label = 'متصل — الخادم جاهز';
+      case _ServerConnectionState.failed:
+        color = Colors.red;
+        label = 'فشل الاتصال بالخادم';
+      case _ServerConnectionState.connecting:
+        color = Colors.orange;
+        label = 'جاري الاتصال بالخادم...';
+    }
+    return Container(
+      margin: const EdgeInsets.only(bottom: 18),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.09),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(children: [
+        Container(width: 10, height: 10,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        const SizedBox(width: 10),
+        Expanded(child: Text(label,
+          style: TextStyle(color: color, fontWeight: FontWeight.w600))),
+        IconButton(
+          tooltip: 'إعادة فحص الاتصال',
+          visualDensity: VisualDensity.compact,
+          onPressed: _checkServer,
+          icon: Icon(Icons.refresh, color: color, size: 20),
+        ),
+      ]),
+    );
+  }
+
+  @override
+  void dispose() {
+    _serverTimer?.cancel();
+    _username.dispose();
+    _password.dispose();
+    super.dispose();
+  }
 
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
@@ -88,6 +151,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) => _AuthPage(title: 'تسجيل الدخول', child: Form(
     key: _form,
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _connectionStatus(),
       TextFormField(controller: _username, decoration: const InputDecoration(labelText: 'المعرف الرقمي (3 أرقام) أو اسم المستخدم', prefixIcon: Icon(Icons.badge_outlined)),
         validator: (v) => v == null || v.trim().isEmpty ? 'أدخل المعرف الرقمي أو اسم المستخدم' : null),
       const SizedBox(height: 14),
@@ -361,7 +425,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
             return ListTile(
               dense: true,
               title: Text('${item['type'] ?? 'ServerError'} • ${item['method'] ?? ''}'),
-              subtitle: Text('${item['path'] ?? ''}\n${item['at'] ?? ''}'),
+              subtitle: Text('${item['path'] ?? ''}
+${item['at'] ?? ''}'),
               isThreeLine: true,
             );
           }).toList(),
@@ -478,7 +543,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
         Card(child: ListTile(
           leading: Icon(Icons.monitor_heart_outlined, color: _health!['status'] == 'ok' ? Colors.green : Colors.red),
           title: const Text('حالة الخادم وقاعدة البيانات'),
-          subtitle: Text('الخادم: ${_health!['status']} • قاعدة البيانات: ${_health!['database']} • الاستجابة: ${_health!['databaseResponseMs']} ms\nالذاكرة: ${((((_health!['memory'] as Map?)?['rssBytes']) as num? ?? 0) / (1024 * 1024)).toStringAsFixed(1)} MB • مدة التشغيل: ${_health!['uptimeSeconds']} ثانية'),
+          subtitle: Text('الخادم: ${_health!['status']} • قاعدة البيانات: ${_health!['database']} • الاستجابة: ${_health!['databaseResponseMs']} ms
+الذاكرة: ${((((_health!['memory'] as Map?)?['rssBytes']) as num? ?? 0) / (1024 * 1024)).toStringAsFixed(1)} MB • مدة التشغيل: ${_health!['uptimeSeconds']} ثانية'),
           trailing: IconButton(onPressed: _healthLoading ? null : _refreshHealth, icon: const Icon(Icons.refresh)),
         )),
         _healthDiagnostics(),
@@ -673,7 +739,8 @@ class _AdminUsersScreenState extends State<_AdminUsersScreen> {
             return ListTile(
               dense: true,
               title: Text(action),
-              subtitle: Text('بواسطة ${admin['displayName'] ?? 'مدير'} • ${item['createdAt'] ?? ''}${(item['note'] as String? ?? '').isEmpty ? '' : '\n${item['note']}'}'),
+              subtitle: Text('بواسطة ${admin['displayName'] ?? 'مدير'} • ${item['createdAt'] ?? ''}${(item['note'] as String? ?? '').isEmpty ? '' : '
+${item['note']}'}'),
             );
           }).toList())),
         actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق'))],
@@ -709,7 +776,8 @@ class _AdminUsersScreenState extends State<_AdminUsersScreen> {
           return Card(child: ListTile(
             onTap: () => _history(id, user['displayName'] as String? ?? 'عضو'),
             title: Text('${user['displayName']} • ${user['publicId'] ?? '—'}'),
-            subtitle: Text('${user['isActive'] == true ? 'نشط' : 'محظور'} • ${user['isWriteRestricted'] == true ? 'مقيّد الكتابة' : 'الكتابة متاحة'} • تحذيرات: ${user['warningCount'] ?? 0}\nاضغط لعرض سجل الإجراءات'),
+            subtitle: Text('${user['isActive'] == true ? 'نشط' : 'محظور'} • ${user['isWriteRestricted'] == true ? 'مقيّد الكتابة' : 'الكتابة متاحة'} • تحذيرات: ${user['warningCount'] ?? 0}
+اضغط لعرض سجل الإجراءات'),
             isThreeLine: true,
             trailing: PopupMenuButton<String>(
               onSelected: (value) => _action(id, value),
@@ -1270,7 +1338,8 @@ class _AdminAnnouncementsScreenState extends State<_AdminAnnouncementsScreen> {
         final item = Map<String, dynamic>.from(_items[index] as Map);
         return Card(child: ListTile(
           title: Text(item['title'] as String? ?? ''),
-          subtitle: Text('${item['body'] ?? ''}\n${item['isActive'] == true ? 'نشط' : 'متوقف'}'),
+          subtitle: Text('${item['body'] ?? ''}
+${item['isActive'] == true ? 'نشط' : 'متوقف'}'),
           isThreeLine: true,
           trailing: IconButton(onPressed: () => _delete(item['id'] as String), icon: const Icon(Icons.delete_outline)),
         ));
