@@ -36,6 +36,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
   void initState() {
     super.initState();
     _load();
+    _loadConversationPreferences();
     _loadMentionCount();
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensureGeneralRoom());
     _notificationRealtime.connect(
@@ -101,9 +102,65 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
   bool _openingGeneralRoom = false;
   bool _showRooms = true;
 
+  final Set<String> _mutedConversationIds = {};
+  final Set<String> _hiddenConversationIds = {};
+
+  String get _conversationPrefsKey => 'conversation_actions_' + widget.session.userId;
+
+  Future<void> _loadConversationPreferences() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getStringList(_conversationPrefsKey) ?? const <String>[];
+    if (!mounted) return;
+    setState(() {
+      _mutedConversationIds..clear()..addAll(raw.where((v) => v.startsWith('muted:')).map((v) => v.substring(6)));
+      _hiddenConversationIds..clear()..addAll(raw.where((v) => v.startsWith('hidden:')).map((v) => v.substring(7)));
+    });
+  }
+
+  Future<void> _saveConversationPreferences() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_conversationPrefsKey, [
+      ..._mutedConversationIds.map((id) => 'muted:' + id),
+      ..._hiddenConversationIds.map((id) => 'hidden:' + id),
+    ]);
+  }
+
+  Future<void> _showConversationActions(Map<String, dynamic> item) async {
+    final id = item['id'] as String;
+    final isMuted = _mutedConversationIds.contains(id);
+    final members = (item['members'] as List<dynamic>? ?? const []);
+    String? otherUserId;
+    for (final raw in members) {
+      final member = Map<String, dynamic>.from(raw as Map);
+      if (member['userId'] != widget.session.userId) { otherUserId = member['userId'] as String?; break; }
+    }
+    final action = await showModalBottomSheet<String>(context: context, showDragHandle: true,
+      builder: (sheet) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.notifications_off_outlined), title: Text(isMuted ? 'إلغاء كتم المحادثة' : 'كتم المحادثة'), onTap: () => Navigator.pop(sheet, 'MUTE')),
+        if (item['type'] == 'PRIVATE' && otherUserId != null)
+          ListTile(leading: const Icon(Icons.block, color: Colors.red), title: const Text('حظر المستخدم'), onTap: () => Navigator.pop(sheet, 'BLOCK')),
+        ListTile(leading: const Icon(Icons.delete_outline, color: Colors.red), title: const Text('حذف من القائمة'), onTap: () => Navigator.pop(sheet, 'DELETE')),
+      ])));
+    if (action == null || !mounted) return;
+    try {
+      if (action == 'MUTE') {
+        setState(() { if (isMuted) { _mutedConversationIds.remove(id); } else { _mutedConversationIds.add(id); } });
+        await _saveConversationPreferences();
+      } else if (action == 'BLOCK' && otherUserId != null) {
+        await _api.blockUser(widget.session.token, otherUserId);
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حظر المستخدم في المحادثات الخاصة.')));
+      } else if (action == 'DELETE') {
+        setState(() => _hiddenConversationIds.add(id));
+        await _saveConversationPreferences();
+      }
+    } on auth.ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   List<dynamic> get _visibleItems => _items.where((value) {
     final item = value as Map<String, dynamic>;
-    return (item['type'] == 'GROUP') == _showRooms;
+    return (item['type'] == 'GROUP') == _showRooms && !_hiddenConversationIds.contains(item['id']);
   }).toList();
 
   Future<void> _ensureGeneralRoom() async {
@@ -335,7 +392,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                     ((item['members'] as List<dynamic>? ?? []).where((m) => (m as Map)['publicId'] != widget.session.publicId)
                       .map((m) => (m as Map)['displayName']).join(', '));
                   final last = item['lastMessage'] as Map<String, dynamic>?;
-                  return ListTile(
+                  return GestureDetector(
+                    onLongPress: () => _showConversationActions(item),
+                    child: ListTile(
                     leading: CircleAvatar(child: Icon(group ? Icons.groups : Icons.person)),
                     title: Text(title.isEmpty ? 'محادثة' : title, maxLines: 1, overflow: TextOverflow.ellipsis),
                     subtitle: Text(last?['content'] as String? ?? (group ? 'مجموعة جديدة' : 'ابدأ المحادثة'),
@@ -370,7 +429,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                       )));
                       if (mounted) await _load();
                     },
-                  );
+                  ));
                 },
               ),
             ),
