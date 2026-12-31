@@ -247,7 +247,6 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
         IconButton(tooltip: 'حول التطبيق والخصوصية', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutAppScreen())), icon: const Icon(Icons.info_outline)),
         IconButton(tooltip: 'محادثة خاصة', onPressed: _newPrivate, icon: const Icon(Icons.person_add_alt_1)),
         IconButton(tooltip: 'إعدادات الحساب', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileSettingsScreen(session: widget.session, onAccountDeleted: widget.onLogout))), icon: const Icon(Icons.vpn_key_outlined)),
-        IconButton(tooltip: 'المجموعات العامة', onPressed: _browsePublicGroups, icon: const Icon(Icons.public)),
         IconButton(tooltip: 'تحديث', onPressed: _load, icon: const Icon(Icons.refresh)),
         IconButton(tooltip: 'خروج', onPressed: widget.onLogout, icon: const Icon(Icons.logout)),
       ],
