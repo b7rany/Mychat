@@ -11,7 +11,7 @@ function required(name: string): string {
 }
 
 function validatePassword(name: string, value: string): void {
-  if (!/^\d{4,10}$/.test(value)) {
+  if (!/^\\d{4,10}$/.test(value)) {
     throw new Error(`${name} must contain 4 to 10 digits.`);
   }
 }
@@ -19,62 +19,82 @@ function validatePassword(name: string, value: string): void {
 async function main() {
   const adminPassword = required('REQUESTED_ADMIN_PASSWORD');
   const adminAnswer = required('REQUESTED_ADMIN_SECURITY_ANSWER');
-  const managerPassword = required('ARABIC_ADMIN_PASSWORD');
-  const managerAnswer = required('ARABIC_ADMIN_SECURITY_ANSWER');
+  const userPassword = required('USER_ADMIN_PASSWORD');
+  const userAnswer = required('USER_ADMIN_SECURITY_ANSWER');
   validatePassword('REQUESTED_ADMIN_PASSWORD', adminPassword);
-  validatePassword('ARABIC_ADMIN_PASSWORD', managerPassword);
+  validatePassword('USER_ADMIN_PASSWORD', userPassword);
 
-  const adminPasswordHash = await bcrypt.hash(adminPassword, 12);
-  const adminAnswerHash = await bcrypt.hash(adminAnswer.normalize('NFKC').toLocaleLowerCase(), 12);
-  const managerPasswordHash = await bcrypt.hash(managerPassword, 12);
-  const managerAnswerHash = await bcrypt.hash(managerAnswer.normalize('NFKC').toLocaleLowerCase(), 12);
+  const [adminPasswordHash, adminAnswerHash, userPasswordHash, userAnswerHash] = await Promise.all([
+    bcrypt.hash(adminPassword, 12),
+    bcrypt.hash(adminAnswer.normalize('NFKC').trim().toLocaleLowerCase(), 12),
+    bcrypt.hash(userPassword, 12),
+    bcrypt.hash(userAnswer.normalize('NFKC').trim().toLocaleLowerCase(), 12)
+  ]);
 
-  await prisma.user.upsert({
-    where: { username: 'admin' },
-    update: {
-      passwordHash: adminPasswordHash,
-      securityQuestion: 'ما إجابة السؤال السري؟',
-      securityAnswerHash: adminAnswerHash,
-      role: 'ADMIN',
-      forcePasswordChange: false,
-      isActive: true
-    },
-    create: {
-      username: 'admin',
-      displayName: 'مدير استراحتي',
-      passwordHash: adminPasswordHash,
-      securityQuestion: 'ما إجابة السؤال السري؟',
-      securityAnswerHash: adminAnswerHash,
-      role: 'ADMIN',
-      forcePasswordChange: false,
-      isActive: true
+  await prisma.$transaction(async (tx) => {
+    // Never take an identifier away from an unrelated account.
+    const conflictingAccount = await tx.user.findFirst({
+      where: {
+        publicId: { in: ['000', '999'] },
+        username: { notIn: ['admin', 'user'] }
+      },
+      select: { publicId: true, username: true }
+    });
+    if (conflictingAccount) {
+      throw new Error(`Cannot provision requested accounts: public ID ${conflictingAccount.publicId} is already assigned to another username.`);
     }
+
+    await tx.user.upsert({
+      where: { username: 'admin' },
+      update: {
+        publicId: '000',
+        passwordHash: adminPasswordHash,
+        securityQuestion: 'اسم افضل صديق',
+        securityAnswerHash: adminAnswerHash,
+        role: 'ADMIN',
+        forcePasswordChange: false,
+        isActive: true
+      },
+      create: {
+        publicId: '000',
+        username: 'admin',
+        displayName: 'مدير',
+        passwordHash: adminPasswordHash,
+        securityQuestion: 'اسم افضل صديق',
+        securityAnswerHash: adminAnswerHash,
+        role: 'ADMIN',
+        forcePasswordChange: false,
+        isActive: true
+      }
+    });
+
+    await tx.user.upsert({
+      where: { username: 'user' },
+      update: {
+        publicId: '999',
+        displayName: 'user',
+        passwordHash: userPasswordHash,
+        securityQuestion: 'اسم افضل صديق',
+        securityAnswerHash: userAnswerHash,
+        role: 'ADMIN',
+        forcePasswordChange: false,
+        isActive: true
+      },
+      create: {
+        publicId: '999',
+        username: 'user',
+        displayName: 'user',
+        passwordHash: userPasswordHash,
+        securityQuestion: 'اسم افضل صديق',
+        securityAnswerHash: userAnswerHash,
+        role: 'ADMIN',
+        forcePasswordChange: false,
+        isActive: true
+      }
+    });
   });
 
-  await prisma.user.upsert({
-    where: { username: 'مدير' },
-    update: {
-      displayName: 'مدير',
-      passwordHash: managerPasswordHash,
-      securityQuestion: 'اسم صديق',
-      securityAnswerHash: managerAnswerHash,
-      role: 'ADMIN',
-      forcePasswordChange: false,
-      isActive: true
-    },
-    create: {
-      username: 'مدير',
-      displayName: 'مدير',
-      passwordHash: managerPasswordHash,
-      securityQuestion: 'اسم صديق',
-      securityAnswerHash: managerAnswerHash,
-      role: 'ADMIN',
-      forcePasswordChange: false,
-      isActive: true
-    }
-  });
-
-  console.log('Requested administrator accounts provisioned. Passwords and recovery answers are stored as bcrypt hashes.');
+  console.log('Administrator accounts 000 and 999 provisioned with bcrypt-hashed credentials and recovery answers.');
 }
 
 main()
