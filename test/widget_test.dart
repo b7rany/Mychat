@@ -7,9 +7,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('shows the Esterahti welcome screen', (tester) async {
+  testWidgets('shows the Dardashti welcome screen', (tester) async {
     await tester.pumpWidget(const EsterahtiApp());
-    expect(find.text('استراحتي'), findsWidgets);
+    expect(find.text('دردشتى'), findsWidgets);
     expect(find.text('تسجيل الدخول'), findsOneWidget);
     expect(find.text('إنشاء حساب جديد'), findsOneWidget);
   });
