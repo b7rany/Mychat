@@ -990,6 +990,18 @@ app.post('/api/rooms/general/enter', authenticate, asyncRoute(async (req, res) =
           select: { id: true }
         });
       }
+      const defaultMembership = await tx.conversationMember.findUnique({
+        where: { conversationId_userId: { conversationId: defaultRoom.id, userId: req.auth!.userId } },
+        select: { leftAt: true }
+      });
+      if (!defaultMembership) {
+        await tx.conversationMember.create({ data: { conversationId: defaultRoom.id, userId: req.auth!.userId } });
+      } else if (defaultMembership.leftAt !== null) {
+        await tx.conversationMember.update({
+          where: { conversationId_userId: { conversationId: defaultRoom.id, userId: req.auth!.userId } },
+          data: { joinedAt: new Date(), leftAt: null, role: 'MEMBER', isMuted: false }
+        });
+      }
     }
     let room = await tx.conversation.findFirst({
       where: { type: 'GROUP', title: 'الغرفة العامة', isActive: true },
