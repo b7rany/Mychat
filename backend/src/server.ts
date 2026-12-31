@@ -688,7 +688,7 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
 app.post('/api/auth/recovery-question', recoveryRateLimit, asyncRoute(async (req, res) => {
   const parsed = z.object({ identifier: z.string().trim().min(1).max(40) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
-  const user = await prisma.user.findUnique({
+  const user = await prisma.user.findFirst({
     where: { OR: [{ publicId: parsed.data.identifier }, { username: parsed.data.identifier }] },
     select: { securityQuestion: true }
   });
@@ -704,7 +704,7 @@ app.post('/api/auth/recover', recoveryRateLimit, asyncRoute(async (req, res) => 
   }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
 
-  const user = await prisma.user.findUnique({ where: { OR: [{ publicId: parsed.data.identifier }, { username: parsed.data.identifier }] } });
+  const user = await prisma.user.findFirst({ where: { OR: [{ publicId: parsed.data.identifier }, { username: parsed.data.identifier }] } });
   if (!user?.securityAnswerHash ||
       !(await bcrypt.compare(parsed.data.securityAnswer.normalize('NFKC').trim().toLocaleLowerCase(), user.securityAnswerHash))) {
     return res.status(401).json({ error: 'RECOVERY_VERIFICATION_FAILED' });
