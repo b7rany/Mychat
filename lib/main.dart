@@ -25,7 +25,27 @@ Future<void> main() async {
   runApp(const EsterahtiApp());
 }
 
-class _ReleaseNoteItem extends StatelessWidget {\n  const _ReleaseNoteItem({required this.icon, required this.title, required this.description});\n  final IconData icon;\n  final String title;\n  final String description;\n\n  @override\n  Widget build(BuildContext context) => Padding(\n    padding: const EdgeInsets.only(bottom: 12),\n    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [\n      Icon(icon, size: 21, color: Theme.of(context).colorScheme.primary),\n      const SizedBox(width: 10),\n      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [\n        Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),\n        Text(description),\n      ])),\n    ]),\n  );\n}\n\nclass EsterahtiApp extends StatefulWidget {
+class _ReleaseNoteItem extends StatelessWidget {
+  const _ReleaseNoteItem({required this.icon, required this.title, required this.description});
+  final IconData icon;
+  final String title;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(icon, size: 21, color: Theme.of(context).colorScheme.primary),
+      const SizedBox(width: 10),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        Text(description),
+      ])),
+    ]),
+  );
+}
+
+class EsterahtiApp extends StatefulWidget {
   const EsterahtiApp({super.key});
   @override
   State<EsterahtiApp> createState() => _EsterahtiAppState();
@@ -41,7 +61,8 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
   @override
   void initState() {
     super.initState();
-    _loadPreferences();\n    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _showWhatsNew(); });
+    _loadPreferences();
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _showWhatsNew(); });
   }
 
   @override
@@ -277,7 +298,9 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
           canPop: !forced,
           child: AlertDialog(
             title: Text(forced ? 'تحديث إلزامي' : 'يتوفر تحديث جديد'),
-            content: Text('الإصدار ${update['versionName']}\n\n${update['changelog'] ?? ''}'),
+            content: Text('الإصدار ${update['versionName']}
+
+${update['changelog'] ?? ''}'),
             actions: [
               if (!forced) TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('لاحقاً')),
               FilledButton(
@@ -321,7 +344,14 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('المظهر واللغة', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),\n            ListTile(\n              contentPadding: EdgeInsets.zero,\n              leading: const Icon(Icons.new_releases_outlined),\n              title: const Text('ما الجديد؟'),\n              subtitle: const Text('عرض مزايا وتحديثات الإصدار الحالي'),\n              onTap: () { Navigator.pop(sheetContext); _showWhatsNew(force: true); },\n            ),
+            const Text('المظهر واللغة', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.new_releases_outlined),
+              title: const Text('ما الجديد؟'),
+              subtitle: const Text('عرض مزايا وتحديثات الإصدار الحالي'),
+              onTap: () { Navigator.pop(sheetContext); _showWhatsNew(force: true); },
+            ),
             const SizedBox(height: 16),
             const Text('المظهر'),
             Wrap(spacing: 8, children: [
