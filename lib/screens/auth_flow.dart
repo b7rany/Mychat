@@ -722,6 +722,24 @@ class _AdminUsersScreenState extends State<_AdminUsersScreen> {
     }
   }
 
+  Future<void> _messageUser(Map<String, dynamic> user) async {
+    final publicId = user['publicId']?.toString();
+    if (publicId == null || publicId.length != 3) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لا يوجد معرف رقمي صالح لهذا العضو.')));
+      return;
+    }
+    try {
+      final conversationId = await _api.openPrivateConversation(widget.session.token, publicId);
+      if (!mounted) return;
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(
+        session: widget.session, conversationId: conversationId,
+        title: user['displayName']?.toString() ?? 'محادثة خاصة',
+      )));
+      if (mounted) await _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
   Future<void> _history(String id, String name) async {
     try {
       final actions = await _api.adminUserActions(widget.session.token, id);
@@ -812,7 +830,9 @@ class _AdminUsersScreenState extends State<_AdminUsersScreen> {
             title: Text('${user['displayName']} • ${user['publicId'] ?? '—'}'),
             subtitle: Text('${user['isActive'] == true ? 'نشط' : 'محظور'} • ${user['isWriteRestricted'] == true ? 'مقيّد الكتابة' : 'الكتابة متاحة'} • تحذيرات: ${user['warningCount'] ?? 0}\nاضغط لعرض سجل الإجراءات'),
             isThreeLine: true,
-            trailing: PopupMenuButton<String>(
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(tooltip: 'مراسلة العضو', onPressed: user['isActive'] == true ? () => _messageUser(user) : null, icon: const Icon(Icons.chat_bubble_outline)),
+              PopupMenuButton<String>(
               onSelected: (value) {
                 if (value == 'RESET_PASSWORD') { _adminResetPassword(id); }
                 else if (value == 'RESET_SECURITY') { _adminResetSecurity(id); }
@@ -827,7 +847,8 @@ class _AdminUsersScreenState extends State<_AdminUsersScreen> {
                 const PopupMenuItem(value: 'RESET_SECURITY', child: Text('تغيير سؤال وإجابة الأمان')),
                 const PopupMenuItem(value: 'DELETE_ACCOUNT', child: Text('حذف حساب العضو')),
               ],
-            ),
+              ),
+            ]),
           ));
         })),
     ]),
