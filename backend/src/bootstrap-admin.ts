@@ -13,7 +13,7 @@ async function main() {
   }
 
   const initialPassword = process.env.ADMIN_INITIAL_PASSWORD;
-  if (!initialPassword || !/^\\d{4,10}$/.test(initialPassword)) {
+  if (!initialPassword || !/^\d{4,10}$/.test(initialPassword)) {
     throw new Error('Set ADMIN_INITIAL_PASSWORD to 4-10 digits in the server secret environment before bootstrapping.');
   }
 
