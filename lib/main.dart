@@ -172,17 +172,17 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
         GlobalCupertinoLocalizations.delegate,
       ],
       themeMode: _themeMode,
-      pageTransitionsTheme: const PageTransitionsTheme(
-        builders: {
-          TargetPlatform.android: PolishedPageTransitionsBuilder(),
-          TargetPlatform.iOS: PolishedPageTransitionsBuilder(),
-          TargetPlatform.linux: PolishedPageTransitionsBuilder(),
-          TargetPlatform.macOS: PolishedPageTransitionsBuilder(),
-          TargetPlatform.windows: PolishedPageTransitionsBuilder(),
-          TargetPlatform.fuchsia: PolishedPageTransitionsBuilder(),
-        },
-      ),
       theme: ThemeData(
+        pageTransitionsTheme: const PageTransitionsTheme(
+          builders: {
+            TargetPlatform.android: PolishedPageTransitionsBuilder(),
+            TargetPlatform.iOS: PolishedPageTransitionsBuilder(),
+            TargetPlatform.linux: PolishedPageTransitionsBuilder(),
+            TargetPlatform.macOS: PolishedPageTransitionsBuilder(),
+            TargetPlatform.windows: PolishedPageTransitionsBuilder(),
+            TargetPlatform.fuchsia: PolishedPageTransitionsBuilder(),
+          },
+        ),
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.light),
         scaffoldBackgroundColor: const Color(0xFFF5F7F6),
@@ -197,6 +197,16 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
         ),
       ),
       darkTheme: ThemeData(
+        pageTransitionsTheme: const PageTransitionsTheme(
+          builders: {
+            TargetPlatform.android: PolishedPageTransitionsBuilder(),
+            TargetPlatform.iOS: PolishedPageTransitionsBuilder(),
+            TargetPlatform.linux: PolishedPageTransitionsBuilder(),
+            TargetPlatform.macOS: PolishedPageTransitionsBuilder(),
+            TargetPlatform.windows: PolishedPageTransitionsBuilder(),
+            TargetPlatform.fuchsia: PolishedPageTransitionsBuilder(),
+          },
+        ),
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark),
         appBarTheme: const AppBarTheme(centerTitle: true),
