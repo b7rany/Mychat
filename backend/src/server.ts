@@ -609,7 +609,7 @@ function authenticate(req: AuthRequest, res: Response, next: NextFunction) {
 const registerSchema = z.object({
   publicId: z.string().regex(/^\d{3}$/, 'المعرف يجب أن يتكون من ثلاثة أرقام'),
   displayName: z.string().trim().min(1).max(40),
-  password: z.string().min(8).max(128),
+  password: z.string().regex(/^\d{4,10}$/, 'كلمة المرور يجب أن تتكون من 4 إلى 10 أرقام'),
   securityQuestion: z.string().trim().min(5).max(200),
   securityAnswer: z.string().trim().min(2).max(200)
 });
@@ -670,7 +670,7 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
   if (existing) return res.status(409).json({ error: 'PUBLIC_ID_TAKEN' });
 
   const passwordHash = await bcrypt.hash(password, 12);
-  const securityAnswerHash = await bcrypt.hash(securityAnswer.toLocaleLowerCase(), 12);
+  const securityAnswerHash = await bcrypt.hash(securityAnswer.normalize('NFKC').trim().toLocaleLowerCase(), 12);
   const user = await prisma.user.create({
     data: {
       publicId,
@@ -686,10 +686,10 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
 }));
 
 app.post('/api/auth/recovery-question', recoveryRateLimit, asyncRoute(async (req, res) => {
-  const parsed = z.object({ publicId: z.string().regex(/^\d{3}$/) }).safeParse(req.body);
+  const parsed = z.object({ identifier: z.string().trim().min(1).max(40) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
   const user = await prisma.user.findUnique({
-    where: { publicId: parsed.data.publicId },
+    where: { OR: [{ publicId: parsed.data.identifier }, { username: parsed.data.identifier }] },
     select: { securityQuestion: true }
   });
   if (!user?.securityQuestion) return res.status(404).json({ error: 'RECOVERY_NOT_AVAILABLE' });
@@ -698,15 +698,15 @@ app.post('/api/auth/recovery-question', recoveryRateLimit, asyncRoute(async (req
 
 app.post('/api/auth/recover', recoveryRateLimit, asyncRoute(async (req, res) => {
   const parsed = z.object({
-    publicId: z.string().regex(/^\d{3}$/),
+    identifier: z.string().trim().min(1).max(40),
     securityAnswer: z.string().trim().min(2).max(200),
-    newPassword: z.string().min(10).max(128)
+    newPassword: z.string().regex(/^\d{4,10}$/, 'كلمة المرور يجب أن تتكون من 4 إلى 10 أرقام')
   }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
 
-  const user = await prisma.user.findUnique({ where: { publicId: parsed.data.publicId } });
+  const user = await prisma.user.findUnique({ where: { OR: [{ publicId: parsed.data.identifier }, { username: parsed.data.identifier }] } });
   if (!user?.securityAnswerHash ||
-      !(await bcrypt.compare(parsed.data.securityAnswer.toLocaleLowerCase(), user.securityAnswerHash))) {
+      !(await bcrypt.compare(parsed.data.securityAnswer.normalize('NFKC').trim().toLocaleLowerCase(), user.securityAnswerHash))) {
     return res.status(401).json({ error: 'RECOVERY_VERIFICATION_FAILED' });
   }
 
@@ -919,7 +919,7 @@ app.post('/api/me/delete', authenticate, asyncRoute(async (req, res) => {
 }));
 
 app.post('/api/auth/change-password', authenticate, asyncRoute(async (req, res) => {
-  const schema = z.object({ currentPassword: z.string().min(1), newPassword: z.string().min(10).max(128) });
+  const schema = z.object({ currentPassword: z.string().min(1), newPassword: z.string().regex(/^\d{4,10}$/, 'كلمة المرور يجب أن تتكون من 4 إلى 10 أرقام') });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
 
