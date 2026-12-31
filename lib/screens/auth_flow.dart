@@ -774,7 +774,15 @@ class _AdminUsersScreenState extends State<_AdminUsersScreen> {
     final confirm = TextEditingController();
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('حذف حساب العضو'), content: Column(mainAxisSize: MainAxisSize.min, children: [const Text('سيتم تعطيل الحساب وإخفاء بياناته الشخصية مع الاحتفاظ بسجلات المحادثات. اكتب حذف للتأكيد.'), TextField(controller: confirm, decoration: const InputDecoration(labelText: 'اكتب حذف'))]), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(ctx, confirm.text.trim() == 'حذف'), child: const Text('حذف'))]));
     confirm.dispose(); if (ok != true) return;
-    try { await _api.adminDeleteUser(widget.session.token, id); await _load(); } on ApiException catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))); }
+    try {
+      await _api.adminDeleteUser(widget.session.token, id);
+      if (!mounted) return;
+      setState(() => _users.removeWhere((user) => user['id'] == id));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حذف حساب المستخدم وتعطيله بنجاح.')));
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر حذف المستخدم: ${e.message}')));
+    }
   }
   Future<void> _action(String id, String action) async {
     try {
