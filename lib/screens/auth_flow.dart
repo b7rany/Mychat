@@ -425,8 +425,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
             return ListTile(
               dense: true,
               title: Text('${item['type'] ?? 'ServerError'} • ${item['method'] ?? ''}'),
-              subtitle: Text('${item['path'] ?? ''}
-${item['at'] ?? ''}'),
+              subtitle: Text('${item['path'] ?? ''}\n${item['at'] ?? ''}'),
               isThreeLine: true,
             );
           }).toList(),
@@ -543,8 +542,7 @@ ${item['at'] ?? ''}'),
         Card(child: ListTile(
           leading: Icon(Icons.monitor_heart_outlined, color: _health!['status'] == 'ok' ? Colors.green : Colors.red),
           title: const Text('حالة الخادم وقاعدة البيانات'),
-          subtitle: Text('الخادم: ${_health!['status']} • قاعدة البيانات: ${_health!['database']} • الاستجابة: ${_health!['databaseResponseMs']} ms
-الذاكرة: ${((((_health!['memory'] as Map?)?['rssBytes']) as num? ?? 0) / (1024 * 1024)).toStringAsFixed(1)} MB • مدة التشغيل: ${_health!['uptimeSeconds']} ثانية'),
+          subtitle: Text('الخادم: ${_health!['status']} • قاعدة البيانات: ${_health!['database']} • الاستجابة: ${_health!['databaseResponseMs']} ms\nالذاكرة: ${((((_health!['memory'] as Map?)?['rssBytes']) as num? ?? 0) / (1024 * 1024)).toStringAsFixed(1)} MB • مدة التشغيل: ${_health!['uptimeSeconds']} ثانية'),
           trailing: IconButton(onPressed: _healthLoading ? null : _refreshHealth, icon: const Icon(Icons.refresh)),
         )),
         _healthDiagnostics(),
@@ -746,8 +744,7 @@ class _AdminUsersScreenState extends State<_AdminUsersScreen> {
             return ListTile(
               dense: true,
               title: Text(action),
-              subtitle: Text('بواسطة ${admin['displayName'] ?? 'مدير'} • ${item['createdAt'] ?? ''}${(item['note'] as String? ?? '').isEmpty ? '' : '
-${item['note']}'}'),
+              subtitle: Text('بواسطة ${admin['displayName'] ?? 'مدير'} • ${item['createdAt'] ?? ''}${(item['note'] as String? ?? '').isEmpty ? '' : '\n${item['note']}'}'),
             );
           }).toList())),
         actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق'))],
