@@ -358,7 +358,25 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                     title: Text(title.isEmpty ? 'محادثة' : title, maxLines: 1, overflow: TextOverflow.ellipsis),
                     subtitle: Text(last?['content'] as String? ?? (group ? 'مجموعة جديدة' : 'ابدأ المحادثة'),
                       maxLines: 1, overflow: TextOverflow.ellipsis),
-                    trailing: Text('${item['memberCount'] ?? 2}'),
+                    trailing: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 180),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0, 0.18),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: child,
+                        ),
+                      ),
+                      child: Text(
+                        '${item['memberCount'] ?? 2}',
+                        key: ValueKey<String>('${item['memberCount'] ?? 2}'),
+                      ),
+                    ),
                     onTap: () async {
                       await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(
                         session: widget.session,
