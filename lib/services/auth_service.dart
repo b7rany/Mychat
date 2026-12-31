@@ -211,18 +211,18 @@ class AuthService {
     });
   }
 
-  Future<String> recoveryQuestion(String publicId) async {
-    final data = await _post('/api/auth/recovery-question', {'publicId': publicId});
+  Future<String> recoveryQuestion(String identifier) async {
+    final data = await _post('/api/auth/recovery-question', {'identifier': identifier});
     return data['securityQuestion'] as String;
   }
 
   Future<void> recover({
-    required String publicId,
+    required String identifier,
     required String securityAnswer,
     required String newPassword,
   }) async {
     await _post('/api/auth/recover', {
-      'publicId': publicId,
+      'identifier': identifier,
       'securityAnswer': securityAnswer,
       'newPassword': newPassword,
     });
