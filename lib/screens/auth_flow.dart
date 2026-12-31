@@ -854,6 +854,25 @@ class _AdminGroupMembersScreenState extends State<_AdminGroupMembersScreen> {
     }
   }
 
+  Future<void> _removeMember(String userId, String name) async {
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('إزالة العضو من الغرفة'),
+      content: Text('هل تريد إزالة $name من هذه الغرفة؟ لن يتم حذف حسابه.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إزالة')),
+      ],
+    ));
+    if (confirmed != true) return;
+    try {
+      await _api.adminRemoveGroupMember(widget.session.token, widget.groupId, userId);
+      await _load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تمت إزالة العضو من الغرفة.')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _setRole(String userId, String role) async {
     try {
       await _api.adminSetGroupMemberRole(widget.session.token, widget.groupId, userId, role);
@@ -875,11 +894,18 @@ class _AdminGroupMembersScreenState extends State<_AdminGroupMembersScreen> {
           title: Text(member['displayName'] as String? ?? 'عضو'),
           subtitle: Text('${_role(member['role'] as String?)} • ${member['publicId'] ?? '—'}'),
           trailing: PopupMenuButton<String>(
-            onSelected: (role) => _setRole(member['userId'] as String, role),
+            onSelected: (role) {
+              if (role == 'REMOVE') {
+                _removeMember(member['userId'] as String, member['displayName'] as String? ?? 'العضو');
+              } else {
+                _setRole(member['userId'] as String, role);
+              }
+            },
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'OWNER', child: Text('تعيينه مديراً')),
               PopupMenuItem(value: 'MODERATOR', child: Text('تعيينه مشرفاً')),
               PopupMenuItem(value: 'MEMBER', child: Text('جعله عضواً')),
+              PopupMenuItem(value: 'REMOVE', child: Text('إزالته من الغرفة')),
             ],
           ),
         ));
@@ -910,6 +936,33 @@ class _AdminGroupsScreenState extends State<_AdminGroupsScreen> {
     } on ApiException catch (e) {
       if (mounted) { setState(() => _loading = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))); }
     }
+  }
+
+  Future<void> _createGroup() async {
+    final title = TextEditingController();
+    final description = TextEditingController();
+    final result = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('إنشاء غرفة جديدة'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: title, maxLength: 80, decoration: const InputDecoration(labelText: 'اسم الغرفة')),
+        TextField(controller: description, maxLength: 300, decoration: const InputDecoration(labelText: 'الوصف')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إنشاء')),
+      ],
+    ));
+    if (result == true && title.text.trim().length >= 2) {
+      try {
+        await _api.adminCreateGroup(widget.session.token, title.text.trim(), description.text.trim());
+        await _load();
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إنشاء الغرفة.')));
+      } on ApiException catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+    title.dispose();
+    description.dispose();
   }
 
   Future<void> _edit(Map<String, dynamic> group) async {
@@ -970,7 +1023,8 @@ class _AdminGroupsScreenState extends State<_AdminGroupsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.allowEnter ? 'دخول الغرف' : 'إدارة المجموعات'), actions: [
+    appBar: AppBar(title: Text(widget.allowEnter ? 'دخول الغرف' : 'إدارة الغرف'), actions: [
+      if (!widget.allowEnter) IconButton(tooltip: 'إنشاء غرفة', onPressed: _createGroup, icon: const Icon(Icons.add)),
       IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
     ]),
     body: _loading ? const Center(child: CircularProgressIndicator())
