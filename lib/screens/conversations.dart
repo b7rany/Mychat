@@ -1888,7 +1888,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       key: ValueKey<String>('send'),
                     ),
             ),
-          ),        ]),
+          ),
+        ]),
       )),
     ]),
   );
