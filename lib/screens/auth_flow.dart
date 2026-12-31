@@ -619,6 +619,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
       Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.image)), title: const Text('إرسال الصور'), value: _imagesEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(images: v))),
       Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.video_library)), title: const Text('إرسال الفيديو'), value: _videosEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(videos: v))),
       Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.attach_file)), title: const Text('إرسال الملفات والمستندات'), value: _filesEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(files: v))),
+      const Padding(padding: EdgeInsets.only(top: 20, bottom: 8), child: Text('الأعضاء والمراسلات', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
       Card(child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.people_alt_outlined)),
         title: const Text('إدارة المستخدمين'),
@@ -626,6 +627,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         trailing: const Icon(Icons.chevron_left),
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminUsersScreen(session: widget.session))),
       )),
+      const Padding(padding: EdgeInsets.only(top: 20, bottom: 8), child: Text('الغرف والمجموعات', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
       Card(child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.groups_outlined)),
         title: const Text('دخول الغرف'),
@@ -640,6 +642,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         trailing: const Icon(Icons.chevron_left),
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminGroupsScreen(session: widget.session))),
       )),
+      const Padding(padding: EdgeInsets.only(top: 20, bottom: 8), child: Text('النظام والصيانة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
       Card(child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.system_update_alt)),
         title: const Text('إدارة إصدار التطبيق'),
@@ -661,6 +664,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         trailing: const Icon(Icons.chevron_left),
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminBackupsScreen(session: widget.session))),
       )),
+      const Padding(padding: EdgeInsets.only(top: 20, bottom: 8), child: Text('التواصل والإشراف', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
       Card(child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.campaign_outlined)),
         title: const Text('الإعلانات العامة'),
