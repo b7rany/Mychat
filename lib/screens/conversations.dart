@@ -128,42 +128,6 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     }
   }
 
-  Future<void> _newGroup() async {
-    final title = TextEditingController();
-    final description = TextEditingController();
-    bool isPublic = false;
-    final result = await showDialog<List<String>>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('إنشاء مجموعة'),
-      content: StatefulBuilder(builder: (ctx, refresh) => Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: title, maxLength: 80, decoration: const InputDecoration(labelText: 'اسم المجموعة')),
-        TextField(controller: description, maxLength: 300, decoration: const InputDecoration(labelText: 'وصف المجموعة')),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('مجموعة عامة'),
-          subtitle: const Text('يمكن للأعضاء العثور عليها والانضمام إليها مباشرة.'),
-          value: isPublic,
-          onChanged: (value) => refresh(() => isPublic = value),
-        ),
-      ])),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, [title.text.trim(), description.text.trim(), isPublic.toString()]), child: const Text('إنشاء')),
-      ],
-    ));
-    if (result == null || !mounted) { title.dispose(); description.dispose(); return; }
-    try {
-      final id = await _api.createGroup(widget.session.token, result[0], result[1], isPublic: result[2] == 'true');
-      if (!mounted) return;
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(
-        session: widget.session, conversationId: id, title: result[0], isGroup: true, myRole: 'OWNER', canPin: true)));
-      _load();
-    } on auth.ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } finally { title.dispose(); description.dispose(); }
-  }
-
-
-
   Future<void> _browsePublicGroups() async {
     try {
       final groups = await _api.publicGroups(widget.session.token);
@@ -391,9 +355,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                   );
                 },
               ),
-            )),
+            ),
+          ),
         ),
-      )),
+      ),
     ]),
   );
 }
@@ -1760,7 +1725,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               final sender = message['sender'] as Map<String, dynamic>? ?? {};
               final mine = sender['id'] == widget.session.userId;
               final isDeleted = message['deletedAt'] != null;
-              return GestureDetector(
+              return TweenAnimationBuilder<double>(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                tween: Tween<double>(begin: 0, end: 1),
+                builder: (context, progress, child) => Opacity(
+                  opacity: progress,
+                  child: Transform.translate(
+                    offset: Offset(0, 8 * (1 - progress)),
+                    child: child,
+                  ),
+                ),
+                child: GestureDetector(
                 onLongPress: !isDeleted && (widget.canPin || _canDeleteMessages)
                     ? () => _showMessageActions(message) : null,
                 child: Align(
@@ -1827,7 +1803,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     ]),
                   ]),
                 ),
-              ));
+              )),
+              );
             },
           )),
       if (_typingName != null)
@@ -3193,13 +3170,9 @@ class ProfileSettingsScreen extends StatefulWidget {
 class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
   final AuthService _api = AuthService();
   final _name = TextEditingController();
-  final _bio = TextEditingController();
-  final _publicId = TextEditingController();
   final _currentPassword = TextEditingController();
   final _question = TextEditingController();
   final _answer = TextEditingController();
-  static const _emojis = ['🙂','😀','😎','🤩','😊','😇','🥳','🤓','😴','🤠','🐱','🐼','🦁','🐯','🐸','🦊','🐻','🐨','🐧','🦉','🌟','🌸','🔥','⚽'];
-  String _emoji = '🙂';
   bool _loading = true;
   bool _saving = false;
 
@@ -3208,7 +3181,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
 
   @override
   void dispose() {
-    _name.dispose(); _bio.dispose(); _publicId.dispose();
+    _name.dispose();
     _currentPassword.dispose(); _question.dispose(); _answer.dispose();
     super.dispose();
   }
@@ -3220,9 +3193,6 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
       if (!mounted) return;
       setState(() {
         _name.text = user['displayName']?.toString() ?? '';
-        _publicId.text = user['publicId']?.toString() ?? '';
-        _bio.text = user['bio']?.toString() ?? '';
-        _emoji = user['profileEmoji']?.toString() ?? '🙂';
         _question.text = user['securityQuestion']?.toString() ?? '';
         _loading = false;
       });
@@ -3230,20 +3200,6 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
       if (!mounted) return;
       setState(() => _loading = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    }
-  }
-
-  Future<void> _savePublicId() async {
-    final value = _publicId.text.trim();
-    if (!RegExp(r'^\d{3}$').hasMatch(value)) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('المعرف يجب أن يتكون من ثلاثة أرقام.')));
-      return;
-    }
-    try {
-      await _api.updateMyPublicId(widget.session.token, value);
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث المعرف الرقمي.')));
-    } on auth.ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 
