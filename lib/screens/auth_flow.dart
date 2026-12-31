@@ -636,6 +636,13 @@ ${item['at'] ?? ''}'),
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminGroupsScreen(session: widget.session, allowEnter: true))),
       )),
       Card(child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.settings_outlined)),
+        title: const Text('إدارة المجموعات'),
+        subtitle: const Text('تعديل بيانات المجموعات أو إيقافها أو حذفها وإدارة أدوار الأعضاء.'),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminGroupsScreen(session: widget.session))),
+      )),
+      Card(child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.system_update_alt)),
         title: const Text('إدارة إصدار التطبيق'),
         subtitle: const Text('تحديد الإصدار ورابط APK وسجل التغييرات والتحديث الإلزامي.'),
