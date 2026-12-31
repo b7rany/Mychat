@@ -1088,7 +1088,7 @@ app.get('/api/conversations', authenticate, asyncRoute(async (req, res) => {
     canPin: membership.canPin,
     joinedAt: membership.joinedAt,
     memberCount: membership.conversation.members.length,
-    members: membership.conversation.members.map((m) => ({ publicId: m.user.publicId, displayName: m.user.displayName })),
+    members: membership.conversation.members.map((m) => ({ userId: m.userId, publicId: m.user.publicId, displayName: m.user.displayName })),
     lastMessage: membership.conversation.messages[0] && membership.conversation.messages[0].createdAt >= membership.joinedAt ? membership.conversation.messages[0] : null
   })) });
 }));
