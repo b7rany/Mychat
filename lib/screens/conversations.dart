@@ -164,40 +164,6 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
 
 
 
-  Future<void> _joinByInviteCode() async {
-    final controller = TextEditingController();
-    final code = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('الانضمام برمز دعوة'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(labelText: 'الصق رمز الدعوة هنا'),
-          textDirection: TextDirection.ltr,
-          maxLength: 64,
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: const Text('انضمام')),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (code == null || code.isEmpty || !mounted) return;
-    try {
-      final result = await _api.joinByInvite(widget.session.token, code);
-      await _load();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(result['requestPending'] == true
-          ? 'تم إرسال طلب الانضمام إلى مدير المجموعة.'
-          : 'انضممت إلى مجموعة ${result['groupTitle'] ?? ''} بنجاح.')),
-      );
-    } on auth.ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    }
-  }
-
   Future<void> _browsePublicGroups() async {
     try {
       final groups = await _api.publicGroups(widget.session.token);
@@ -276,12 +242,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
           child: const Icon(Icons.notifications_outlined),
         )),
         IconButton(tooltip: 'المظهر واللغة', onPressed: widget.onSettingsTap, icon: const Icon(Icons.palette_outlined)),
-        IconButton(tooltip: 'ملفي الشخصي والأمان', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileSettingsScreen(session: widget.session, onAccountDeleted: widget.onLogout))), icon: const Icon(Icons.account_circle_outlined)),
         IconButton(tooltip: 'الدعم الفني', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SupportCenterScreen(session: widget.session))), icon: const Icon(Icons.support_agent)),
         IconButton(tooltip: 'الإعلانات', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AnnouncementsScreen(session: widget.session))), icon: const Icon(Icons.campaign_outlined)),
         IconButton(tooltip: 'حول التطبيق والخصوصية', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutAppScreen())), icon: const Icon(Icons.info_outline)),
         IconButton(tooltip: 'محادثة خاصة', onPressed: _newPrivate, icon: const Icon(Icons.person_add_alt_1)),
-        IconButton(tooltip: 'الانضمام برمز دعوة', onPressed: _joinByInviteCode, icon: const Icon(Icons.vpn_key_outlined)),
+        IconButton(tooltip: 'إعدادات الحساب', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileSettingsScreen(session: widget.session, onAccountDeleted: widget.onLogout))), icon: const Icon(Icons.vpn_key_outlined)),
         IconButton(tooltip: 'المجموعات العامة', onPressed: _browsePublicGroups, icon: const Icon(Icons.public)),
         IconButton(tooltip: 'إنشاء مجموعة', onPressed: _newGroup, icon: const Icon(Icons.group_add_outlined)),
         IconButton(tooltip: 'تحديث', onPressed: _load, icon: const Icon(Icons.refresh)),
