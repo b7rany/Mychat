@@ -37,6 +37,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     super.initState();
     _load();
     _loadMentionCount();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openGeneralRoom());
     _notificationRealtime.connect(
       token: widget.session.token,
       onMention: (event) {
@@ -81,6 +82,24 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     } on auth.ApiException catch (e) {
       if (mounted) setState(() { _loading = false; _error = e.message; });
     }
+  }
+
+  bool _openingGeneralRoom = false;
+  Future<void> _openGeneralRoom() async {
+    if (_openingGeneralRoom || !mounted) return;
+    _openingGeneralRoom = true;
+    try {
+      final room = await _api.enterGeneralRoom(widget.session.token);
+      if (!mounted) return;
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(
+        session: widget.session, conversationId: room['conversationId'] as String,
+        title: room['title'] as String? ?? 'الغرفة العامة', isGroup: true, myRole: 'MEMBER',
+      )));
+      if (mounted) await _load();
+    } on auth.ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر فتح الغرفة العامة تلقائياً: ${e.message}')));
+    } finally { _openingGeneralRoom = false; }
   }
 
   Future<void> _newPrivate() async {
