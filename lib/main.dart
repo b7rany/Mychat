@@ -8,6 +8,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'screens/auth_flow.dart';
+import 'ui/polished_page_transitions.dart';
 import 'screens/conversations.dart';
 import 'services/auth_service.dart';
 
@@ -171,6 +172,16 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
         GlobalCupertinoLocalizations.delegate,
       ],
       themeMode: _themeMode,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: PolishedPageTransitionsBuilder(),
+          TargetPlatform.iOS: PolishedPageTransitionsBuilder(),
+          TargetPlatform.linux: PolishedPageTransitionsBuilder(),
+          TargetPlatform.macOS: PolishedPageTransitionsBuilder(),
+          TargetPlatform.windows: PolishedPageTransitionsBuilder(),
+          TargetPlatform.fuchsia: PolishedPageTransitionsBuilder(),
+        },
+      ),
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.light),
