@@ -803,6 +803,21 @@ class AuthService {
     await _authorizedDelete('/api/admin/groups/$id', token);
   }
 
+  Future<String> adminResetUserPassword(String token, String userId) async {
+    final result = await _authorizedPost('/api/admin/users/$userId/reset-password', token, {});
+    return result['temporaryPassword'] as String;
+  }
+
+  Future<void> adminResetSecurityAnswer(String token, String userId, {required String question, required String answer}) async {
+    await _authorizedPatch('/api/admin/users/$userId/security-answer', token, {
+      'question': question, 'answer': answer,
+    });
+  }
+
+  Future<void> adminDeleteUser(String token, String userId) async {
+    await _authorizedDelete('/api/admin/users/$userId', token);
+  }
+
   Future<List<dynamic>> adminUserActions(String token, String userId) async =>
       (await _authorizedGet('/api/admin/users/$userId/actions', token))['actions'] as List<dynamic>;
 
