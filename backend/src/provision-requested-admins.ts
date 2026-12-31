@@ -17,6 +17,10 @@ function validatePassword(name: string, value: string): void {
 }
 
 async function main() {
+  if (process.env.RUN_REQUESTED_ADMIN_PROVISIONING !== 'true') {
+    console.log('Requested administrator provisioning skipped.');
+    return;
+  }
   const adminPassword = required('REQUESTED_ADMIN_PASSWORD');
   const adminAnswer = required('REQUESTED_ADMIN_SECURITY_ANSWER');
   const userPassword = required('USER_ADMIN_PASSWORD');
