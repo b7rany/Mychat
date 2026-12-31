@@ -2820,6 +2820,61 @@ app.patch('/api/admin/features', authenticate, asyncRoute(async (req, res) => {
   return res.json({ success: true, audioMessagesEnabled: setting.audioMessagesEnabled });
 }));
 
+app.post('/api/admin/users/:id/reset-password', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const targetId = String(req.params.id);
+  if (targetId === req.auth.userId) return res.status(400).json({ error: 'CANNOT_MODERATE_SELF' });
+  const target = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true, role: true } });
+  if (!target) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  if (target.role === 'ADMIN') return res.status(403).json({ error: 'CANNOT_MODERATE_ADMIN' });
+  const temporaryPassword = String(100000 + (randomBytes(4).readUInt32BE(0) % 900000));
+  const passwordHash = await bcrypt.hash(temporaryPassword, 12);
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: targetId }, data: { passwordHash, forcePasswordChange: true } }),
+    prisma.adminUserAction.create({ data: { adminId: req.auth!.userId, targetId, action: 'RESET_PASSWORD', note: 'تم إنشاء كلمة مرور مؤقتة' } })
+  ]);
+  for (const client of io.sockets.sockets.values()) if (client.data.userId === targetId) client.disconnect(true);
+  return res.json({ success: true, temporaryPassword, mustChangePassword: true });
+}));
+
+app.patch('/api/admin/users/:id/security-answer', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const parsed = z.object({ question: z.string().trim().min(5).max(200), answer: z.string().trim().min(2).max(200) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_INPUT' });
+  const targetId = String(req.params.id);
+  if (targetId === req.auth.userId) return res.status(400).json({ error: 'CANNOT_MODERATE_SELF' });
+  const target = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true, role: true } });
+  if (!target) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  if (target.role === 'ADMIN') return res.status(403).json({ error: 'CANNOT_MODERATE_ADMIN' });
+  const securityAnswerHash = await bcrypt.hash(parsed.data.answer.toLowerCase(), 12);
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: targetId }, data: { securityQuestion: parsed.data.question, securityAnswerHash } }),
+    prisma.adminUserAction.create({ data: { adminId: req.auth!.userId, targetId, action: 'RESET_SECURITY', note: 'تم تحديث سؤال وإجابة الأمان' } })
+  ]);
+  return res.json({ success: true });
+}));
+
+app.delete('/api/admin/users/:id', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const targetId = String(req.params.id);
+  if (targetId === req.auth.userId) return res.status(400).json({ error: 'CANNOT_MODERATE_SELF' });
+  const target = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true, role: true } });
+  if (!target) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  if (target.role === 'ADMIN') return res.status(403).json({ error: 'CANNOT_MODERATE_ADMIN' });
+  const randomHash = await bcrypt.hash(randomBytes(32).toString('hex'), 12);
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: targetId }, data: {
+      publicId: null, username: 'deleted_' + targetId, displayName: 'حساب محذوف',
+      profileEmoji: '👤', bio: '', passwordHash: randomHash, securityQuestion: null,
+      securityAnswerHash: null, forcePasswordChange: true, isActive: false,
+      isWriteRestricted: false
+    } }),
+    prisma.adminUserAction.create({ data: { adminId: req.auth!.userId, targetId, action: 'DELETE_ACCOUNT', note: 'حذف منطقي وإخفاء بيانات الحساب' } })
+  ]);
+  for (const client of io.sockets.sockets.values()) if (client.data.userId === targetId) client.disconnect(true);
+  return res.json({ success: true });
+}));
+
 app.get('/api/admin/users/:id/actions', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   const actions = await prisma.adminUserAction.findMany({
