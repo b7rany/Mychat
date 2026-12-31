@@ -58,6 +58,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
             MaterialPageRoute(builder: (_) => AnnouncementsScreen(session: widget.session)))),
         ));
       },
+      onConversationRefresh: (_) {
+        if (mounted) unawaited(_load());
+      },
     );
   }
 
@@ -77,6 +80,17 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
 
   Future<void> _load() async {
     try {
+      // Administrators can inspect every active group. Join them before
+      // loading the inbox so the normal message and realtime permissions apply.
+      if (widget.session.isAdmin) {
+        final groups = await _api.adminGroups(widget.session.token);
+        for (final raw in groups) {
+          final group = raw as Map<String, dynamic>;
+          if (group['isActive'] == true && group['id'] is String) {
+            await _api.adminEnterRoom(widget.session.token, group['id'] as String);
+          }
+        }
+      }
       final items = await _api.conversations(widget.session.token);
       if (mounted) setState(() { _items = items; _loading = false; _error = null; });
     } on auth.ApiException catch (e) {
