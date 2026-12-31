@@ -37,7 +37,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     super.initState();
     _load();
     _loadMentionCount();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _openGeneralRoom());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensureGeneralRoom());
     _notificationRealtime.connect(
       token: widget.session.token,
       onMention: (event) {
@@ -85,20 +85,22 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
   }
 
   bool _openingGeneralRoom = false;
-  Future<void> _openGeneralRoom() async {
+  bool _showRooms = true;
+
+  List<dynamic> get _visibleItems => _items.where((value) {
+    final item = value as Map<String, dynamic>;
+    return (item['type'] == 'GROUP') == _showRooms;
+  }).toList();
+
+  Future<void> _ensureGeneralRoom() async {
     if (_openingGeneralRoom || !mounted) return;
     _openingGeneralRoom = true;
     try {
-      final room = await _api.enterGeneralRoom(widget.session.token);
-      if (!mounted) return;
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatRoomScreen(
-        session: widget.session, conversationId: room['conversationId'] as String,
-        title: room['title'] as String? ?? 'الغرفة العامة', isGroup: true, myRole: 'MEMBER',
-      )));
+      await _api.enterGeneralRoom(widget.session.token);
       if (mounted) await _load();
     } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تعذر فتح الغرفة العامة تلقائياً: ${e.message}')));
+        SnackBar(content: Text('تعذر تجهيز الغرفة العامة: ${e.message}')));
     } finally { _openingGeneralRoom = false; }
   }
 
@@ -243,6 +245,23 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     }
   }
 
+  Widget _homeSectionButton({required String title, required IconData icon,
+    required bool selected, required VoidCallback onTap}) => OutlinedButton(
+    onPressed: onTap,
+    style: OutlinedButton.styleFrom(
+      padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 10),
+      backgroundColor: selected ? Theme.of(context).colorScheme.primaryContainer : null,
+      foregroundColor: selected ? Theme.of(context).colorScheme.onPrimaryContainer : null,
+      side: BorderSide(color: selected ? Theme.of(context).colorScheme.primary : Theme.of(context).dividerColor),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+      Icon(icon, size: 20), const SizedBox(width: 7),
+      Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontWeight: FontWeight.w600))),
+    ]),
+  );
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -269,30 +288,44 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
         IconButton(tooltip: 'خروج', onPressed: widget.onLogout, icon: const Icon(Icons.logout)),
       ],
     ),
-    body: _loading
+    body: Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+        child: Row(children: [
+          Expanded(child: _homeSectionButton(
+            title: 'المحادثات الخاصة', icon: Icons.chat_bubble_outline,
+            selected: !_showRooms, onTap: () => setState(() => _showRooms = false))),
+          const SizedBox(width: 10),
+          Expanded(child: _homeSectionButton(
+            title: 'الغرف', icon: Icons.groups_outlined,
+            selected: _showRooms, onTap: () => setState(() => _showRooms = true))),
+        ]),
+      ),
+      Expanded(child: _loading
       ? const Center(child: CircularProgressIndicator())
       : _error != null
         ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
             Text(_error!), const SizedBox(height: 12), FilledButton(onPressed: _load, child: const Text('إعادة المحاولة'))
           ]))
-        : _items.isEmpty
+        : _visibleItems.isEmpty
           ? Center(child: Padding(padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Icon(Icons.forum_outlined, size: 64, color: Theme.of(context).colorScheme.primary),
+              Icon(_showRooms ? Icons.groups_outlined : Icons.forum_outlined, size: 64, color: Theme.of(context).colorScheme.primary),
               const SizedBox(height: 14),
-              const Text('لا توجد محادثات بعد', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              Text(_showRooms ? 'لا توجد غرف بعد' : 'لا توجد محادثات خاصة بعد', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
-              const Text('ابدأ محادثة خاصة أو أنشئ مجموعة جديدة.'),
+              Text(_showRooms ? 'ستظهر الغرفة العامة وأي غرف تنضم إليها هنا.' : 'ابدأ محادثة خاصة مع أحد الأعضاء.'),
               const SizedBox(height: 16),
-              FilledButton.icon(onPressed: _newPrivate, icon: const Icon(Icons.chat), label: const Text('محادثة جديدة')),
+              if (_showRooms) FilledButton.icon(onPressed: _browsePublicGroups, icon: const Icon(Icons.public), label: const Text('استعراض الغرف العامة'))
+              else FilledButton.icon(onPressed: _newPrivate, icon: const Icon(Icons.chat), label: const Text('محادثة جديدة')),
             ])))
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView.separated(
                 physics: const AlwaysScrollableScrollPhysics(),
-                itemCount: _items.length,
+                itemCount: _visibleItems.length,
                 separatorBuilder: (_, __) => const Divider(height: 1, indent: 76),
                 itemBuilder: (context, index) {
-                  final item = _items[index] as Map<String, dynamic>;
+                  final item = _visibleItems[index] as Map<String, dynamic>;
                   final group = item['type'] == 'GROUP';
                   final title = item['title'] as String? ??
                     ((item['members'] as List<dynamic>? ?? []).where((m) => (m as Map)['publicId'] != widget.session.publicId)
@@ -318,7 +351,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                   );
                 },
               ),
-            ),
+            )),
+    ]),
   );
 }
 
