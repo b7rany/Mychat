@@ -179,7 +179,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     required bool selected, required VoidCallback onTap}) {
     final colors = Theme.of(context).colorScheme;
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
+      duration: MediaQuery.maybeOf(context)?.disableAnimations == true
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
       curve: Curves.easeOutCubic,
       decoration: BoxDecoration(
         color: selected ? colors.primaryContainer : Colors.transparent,
@@ -270,7 +272,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
           ),
         ),
       Expanded(child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 260),
+        duration: MediaQuery.maybeOf(context)?.disableAnimations == true
+            ? Duration.zero
+            : const Duration(milliseconds: 260),
         switchInCurve: Curves.easeOutCubic,
         switchOutCurve: Curves.easeInCubic,
         transitionBuilder: (child, animation) => FadeTransition(
@@ -1865,9 +1869,26 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             },
             decoration: const InputDecoration(hintText: 'اكتب رسالة...', border: OutlineInputBorder()))),
           const SizedBox(width: 8),
-          IconButton.filled(onPressed: _sending || _recording || _previewPath != null ? null : _send,
-            icon: _sending ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.send)),
-        ]),
+          IconButton.filled(
+            onPressed: _sending || _recording || _previewPath != null ? null : _send,
+            tooltip: 'إرسال الرسالة',
+            icon: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 160),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: _sending
+                  ? const SizedBox(
+                      key: ValueKey<String>('sending'),
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(
+                      Icons.send,
+                      key: ValueKey<String>('send'),
+                    ),
+            ),
+          ),        ]),
       )),
     ]),
   );
