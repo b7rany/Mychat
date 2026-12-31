@@ -3174,7 +3174,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
     if (_name.text.trim().isEmpty || _saving) return;
     setState(() => _saving = true);
     try {
-      await _api.updateMyProfile(widget.session.token, displayName: _name.text.trim(), profileEmoji: _emoji, bio: _bio.text.trim());
+      await _api.updateMyProfile(widget.session.token, displayName: _name.text.trim());
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ الملف الشخصي.')));
     } on auth.ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
