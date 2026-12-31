@@ -212,21 +212,50 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
   }
 
   Widget _homeSectionButton({required String title, required IconData icon,
-    required bool selected, required VoidCallback onTap}) => OutlinedButton(
-    onPressed: onTap,
-    style: OutlinedButton.styleFrom(
-      padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 10),
-      backgroundColor: selected ? Theme.of(context).colorScheme.primaryContainer : null,
-      foregroundColor: selected ? Theme.of(context).colorScheme.onPrimaryContainer : null,
-      side: BorderSide(color: selected ? Theme.of(context).colorScheme.primary : Theme.of(context).dividerColor),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-    ),
-    child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-      Icon(icon, size: 20), const SizedBox(width: 7),
-      Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontWeight: FontWeight.w600))),
-    ]),
-  );
+    required bool selected, required VoidCallback onTap}) {
+    final colors = Theme.of(context).colorScheme;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        color: selected ? colors.primaryContainer : Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: selected ? colors.primary : Theme.of(context).dividerColor,
+          width: selected ? 1.4 : 1,
+        ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 10),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              AnimatedScale(
+                scale: selected ? 1.06 : 1,
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutBack,
+                child: Icon(icon, size: 20,
+                  color: selected ? colors.onPrimaryContainer : colors.onSurface),
+              ),
+              const SizedBox(width: 7),
+              Flexible(child: AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                style: TextStyle(
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? colors.onPrimaryContainer : colors.onSurface,
+                ),
+                child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+              )),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -276,7 +305,25 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
             ),
           ),
         ),
-      Expanded(child: _loading
+      Expanded(child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 260),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.012),
+              end: Offset.zero,
+            ).animate(animation),
+            child: child,
+          ),
+        ),
+        child: KeyedSubtree(
+          key: ValueKey<String>(
+            '${_showRooms}_${_loading}_${_error != null}_${_visibleItems.isEmpty}',
+          ),
+          child: _loading
       ? const Center(child: CircularProgressIndicator())
       : _error != null
         ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -327,6 +374,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                 },
               ),
             )),
+        ),
+      )),
     ]),
   );
 }
