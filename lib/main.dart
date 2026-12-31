@@ -298,9 +298,7 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
           canPop: !forced,
           child: AlertDialog(
             title: Text(forced ? 'تحديث إلزامي' : 'يتوفر تحديث جديد'),
-            content: Text('الإصدار ${update['versionName']}
-
-${update['changelog'] ?? ''}'),
+            content: Text('الإصدار ${update['versionName']}\n\n${update['changelog'] ?? ''}'),
             actions: [
               if (!forced) TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('لاحقاً')),
               FilledButton(
