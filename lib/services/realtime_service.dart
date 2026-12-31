@@ -114,6 +114,7 @@ class AnnouncementRealtimeService {
     void Function(Map<String, dynamic>)? onMention,
     void Function(Map<String, dynamic>)? onSupportMessage,
     void Function(Map<String, dynamic>)? onReport,
+    void Function(Map<String, dynamic>)? onConversationRefresh,
   }) {
     dispose();
     final socket = IO.io(
@@ -133,6 +134,11 @@ class AnnouncementRealtimeService {
     if (onMention != null) {
       socket.on('mention:new', (dynamic raw) {
         if (raw is Map) onMention(Map<String, dynamic>.from(raw));
+      });
+    }
+    if (onConversationRefresh != null) {
+      socket.on('conversation:refresh', (dynamic raw) {
+        if (raw is Map) onConversationRefresh(Map<String, dynamic>.from(raw));
       });
     }
     socket.connect();
