@@ -56,27 +56,16 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() { _username.dispose(); _password.dispose(); super.dispose(); }
 
   Future<void> _submit() async {
-    if (!_form.currentState!.validate()) return;
+    if (!RegExp(r'^\d{4,10}$').hasMatch(_next.text) || _next.text != _confirm.text) {
+      setState(() => _error = 'كلمة المرور يجب أن تتكون من 4 إلى 10 أرقام وأن تتطابق مع التأكيد.');
+      return;
+    }
     setState(() { _busy = true; _error = null; });
     try {
-      final session = await AuthService().login(_username.text, _password.text);
-      if (!mounted) return;
-      var authenticatedSession = session;
-      if (session.mustChangePassword) {
-        final ok = await Navigator.push<bool>(context, MaterialPageRoute(
-          builder: (_) => ChangePasswordScreen(session: session, initialPassword: _password.text)));
-        if (ok != true || !mounted) return;
-        authenticatedSession = AuthSession(token: session.token, userId: session.userId, username: session.username,
-          displayName: session.displayName, role: session.role, publicId: session.publicId, mustChangePassword: false);
-      }
-      if (!mounted) return;
-      // LoginScreen was pushed over WelcomeScreen. Remove it before switching
-      // the app's root home to the authenticated dashboard.
-      Navigator.of(context).popUntil((route) => route.isFirst);
-      widget.onAuthenticated(authenticatedSession);
-    } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    } finally { if (mounted) setState(() => _busy = false); }
+      await AuthService().changePassword(token: widget.session.token, currentPassword: _current.text, newPassword: _next.text);
+      if (mounted) Navigator.pop(context, true);
+    } on ApiException catch (e) { if (mounted) setState(() => _error = e.message); }
+    finally { if (mounted) setState(() => _busy = false); }
   }
 
   @override
@@ -135,9 +124,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
         validator: (v) => v == null || !RegExp(r'^\d{3}$').hasMatch(v.trim()) ? 'المعرف يجب أن يتكون من ثلاثة أرقام' : null),
       TextFormField(controller: _name, maxLength: 40, decoration: const InputDecoration(labelText: 'اسم العرض', prefixIcon: Icon(Icons.person_outline)),
         validator: (v) => v == null || v.trim().isEmpty ? 'أدخل اسم العرض' : null),
-      TextFormField(controller: _password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور', prefixIcon: Icon(Icons.lock_outline)),
-        keyboardType: TextInputType.number, maxLength: 10,
-        validator: (v) => v == null || !RegExp(r'^\\d{4,10}
+      TextFormField(controller: _password, obscureText: true, keyboardType: TextInputType.number, maxLength: 10,
+        decoration: const InputDecoration(labelText: 'كلمة المرور (4 إلى 10 أرقام)', prefixIcon: Icon(Icons.lock_outline)),
+        validator: (v) => v == null || !RegExp(r'^\d{4,10}$').hasMatch(v) ? 'كلمة المرور يجب أن تتكون من 4 إلى 10 أرقام' : null),
       TextFormField(controller: _question, decoration: const InputDecoration(labelText: 'سؤال الأمان', prefixIcon: Icon(Icons.help_outline)),
         validator: (v) => v == null || v.trim().length < 5 ? 'أدخل سؤال أمان واضحاً' : null),
       TextFormField(controller: _answer, decoration: const InputDecoration(labelText: 'إجابة سؤال الأمان', prefixIcon: Icon(Icons.key_outlined)),
@@ -175,7 +164,9 @@ class _RecoveryScreenState extends State<RecoveryScreen> {
   }
 
   Future<void> _recover() async {
-    if (_answer.text.trim().length < 2 || !RegExp(r'^\\d{4,10}
+    if (_answer.text.trim().length < 2 || !RegExp(r'^\d{4,10}$').hasMatch(_password.text)) {
+      setState(() => _error = 'أدخل الإجابة وكلمة مرور جديدة من 4 إلى 10 أرقام.');
+      return;
     }
     setState(() { _busy = true; _error = null; });
     try {
