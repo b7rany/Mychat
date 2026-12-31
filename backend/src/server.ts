@@ -782,7 +782,7 @@ app.patch('/api/me/security-question', authenticate, asyncRoute(async (req, res)
   if (!user || !(await bcrypt.compare(parsed.data.currentPassword, user.passwordHash))) {
     return res.status(401).json({ error: 'CURRENT_PASSWORD_INCORRECT' });
   }
-  const securityAnswerHash = await bcrypt.hash(parsed.data.securityAnswer.toLocaleLowerCase(), 12);
+  const securityAnswerHash = await bcrypt.hash(parsed.data.securityAnswer.normalize('NFKC').trim().toLocaleLowerCase(), 12);
   await prisma.user.update({
     where: { id: user.id },
     data: { securityQuestion: parsed.data.securityQuestion, securityAnswerHash }
