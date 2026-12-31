@@ -77,7 +77,7 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
   Widget build(BuildContext context) {
     const seed = Color(0xFF087F73);
     return MaterialApp(
-      title: 'استراحتي',
+      title: 'دردشتى',
       navigatorKey: _appNavigatorKey,
       debugShowCheckedModeBanner: false,
       locale: _locale,
