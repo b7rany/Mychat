@@ -1126,6 +1126,9 @@ app.post('/api/conversations/private', authenticate, asyncRoute(async (req, res)
     },
     select: { id: true }
   });
+  for (const participantId of [req.auth!.userId, target.id]) {
+    io.to(`user:${participantId}`).emit('conversation:refresh', { conversationId: conversation.id });
+  }
   return res.status(201).json({ conversationId: conversation.id, created: true });
 }));
 
@@ -1469,6 +1472,9 @@ app.post('/api/conversations/:id/messages', authenticate, asyncRoute(async (req,
   }
   await prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
   io.to(`conversation:${conversationId}`).emit('message:new', message);
+  for (const member of conversation?.members ?? []) {
+    io.to(`user:${member.userId}`).emit('conversation:refresh', { conversationId });
+  }
   if (mentionedUserIds.length) {
     const mentionPayload = {
       conversationId, messageId: message.id, senderId: req.auth!.userId,
