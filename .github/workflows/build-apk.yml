@@ -1,4 +1,4 @@
-name: Build Esterahti APK
+name: Build Dardashti APK
 
 on:
   workflow_dispatch:
@@ -25,6 +25,16 @@ jobs:
 
       - name: Generate Android platform files
         run: flutter create --platforms=android --project-name esterahaati .
+
+      - name: Set Android application label
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          content = manifest.read_text()
+          content = content.replace('android:label="esterahaati"', 'android:label="دردشتى"')
+          manifest.write_text(content)
+          PY
 
       - name: Add audio, camera, and notification permissions
         run: |
@@ -83,6 +93,12 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Generate Dardashti launcher icon
+        run: |
+          mkdir -p assets
+          base64 --decode assets/app_icon.jpg.base64 > assets/app_icon.jpg
+          dart run flutter_launcher_icons
 
       - name: Set WebRTC Android compile SDK
         run: |
@@ -143,6 +159,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: esterahaati-debug-apk
+          name: dardashti-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
