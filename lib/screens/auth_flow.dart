@@ -602,6 +602,44 @@ class _AdminDashboardState extends State<AdminDashboard> {
         title: const Text('مدير التطبيق'),
         subtitle: Text(widget.session.username),
       )),
+      const Padding(padding: EdgeInsets.only(top: 16, bottom: 8), child: Text('دخول المحادثات', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+      const Padding(padding: EdgeInsets.only(top: 20, bottom: 8), child: Text('', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+      Card(child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.people_alt_outlined)),
+        title: const Text('إدارة المستخدمين'),
+        subtitle: const Text('عرض الحسابات والتحذير والتقييد والحظر وإعادة التفعيل.'),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminUsersScreen(session: widget.session))),
+      )),
+      Card(child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.mark_unread_chat_alt_outlined)),
+        title: const Text('صندوق محادثات الأعضاء'),
+        subtitle: const Text('فتح محادثات المدير الخاصة مع الأعضاء والرد على الرسائل.'),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationsScreen(
+          session: widget.session,
+          onLogout: widget.onLogout,
+          onSettingsTap: widget.onSettingsTap,
+        ))),
+      )),
+
+      const Padding(padding: EdgeInsets.only(top: 16, bottom: 8), child: Text('دخول الغرف', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+      const Padding(padding: EdgeInsets.only(top: 20, bottom: 8), child: Text('', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+      Card(child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.groups_outlined)),
+        title: const Text('دخول الغرف'),
+        subtitle: const Text('استعراض الغرف والدخول إليها بصفة المدير.'),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminGroupsScreen(session: widget.session, allowEnter: true))),
+      )),
+      Card(child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.settings_outlined)),
+        title: const Text('إدارة المجموعات'),
+        subtitle: const Text('تعديل بيانات المجموعات أو إيقافها أو حذفها وإدارة أدوار الأعضاء.'),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminGroupsScreen(session: widget.session))),
+      )),
+
       if (_health != null) ...[
         Card(child: ListTile(
           leading: Icon(Icons.monitor_heart_outlined, color: _health!['status'] == 'ok' ? Colors.green : Colors.red),
@@ -634,6 +672,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         _StatCard(label: 'مجموعات جديدة هذا الشهر', value: '${((_data!['periods'] as Map?)?['thisMonth'] as Map?)?['newGroups'] ?? 0}', icon: Icons.calendar_month),
         _StatCard(label: 'بثوث هذا الشهر', value: '${((_data!['periods'] as Map?)?['thisMonth'] as Map?)?['broadcasts'] ?? 0}', icon: Icons.podcasts),
       ] else if (_error != null) Text(_error!) else const Center(child: CircularProgressIndicator()),
+      const Padding(padding: EdgeInsets.only(top: 20, bottom: 8), child: Text('إعدادات التطبيق', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
       const Padding(
         padding: EdgeInsets.only(top: 20, bottom: 8),
         child: Text('إعدادات ميزات التطبيق', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
@@ -683,40 +722,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
       Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.image)), title: const Text('إرسال الصور'), value: _imagesEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(images: v))),
       Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.video_library)), title: const Text('إرسال الفيديو'), value: _videosEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(videos: v))),
       Card(child: SwitchListTile(secondary: const CircleAvatar(child: Icon(Icons.attach_file)), title: const Text('إرسال الملفات والمستندات'), value: _filesEnabled, onChanged: _savingMedia ? null : (v) => _setAdminMedia(files: v))),
-      const Padding(padding: EdgeInsets.only(top: 20, bottom: 8), child: Text('الأعضاء والمراسلات', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-      Card(child: ListTile(
-        leading: const CircleAvatar(child: Icon(Icons.people_alt_outlined)),
-        title: const Text('إدارة المستخدمين'),
-        subtitle: const Text('عرض الحسابات والتحذير والتقييد والحظر وإعادة التفعيل.'),
-        trailing: const Icon(Icons.chevron_left),
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminUsersScreen(session: widget.session))),
-      )),
-      Card(child: ListTile(
-        leading: const CircleAvatar(child: Icon(Icons.mark_unread_chat_alt_outlined)),
-        title: const Text('صندوق محادثات الأعضاء'),
-        subtitle: const Text('عرض محادثاتك الخاصة مع الأعضاء والعودة إليها للرد على الرسائل.'),
-        trailing: const Icon(Icons.chevron_left),
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationsScreen(
-          session: widget.session,
-          onLogout: widget.onLogout,
-          onSettingsTap: widget.onSettingsTap,
-        ))),
-      )),
-      const Padding(padding: EdgeInsets.only(top: 20, bottom: 8), child: Text('الغرف والمجموعات', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-      Card(child: ListTile(
-        leading: const CircleAvatar(child: Icon(Icons.groups_outlined)),
-        title: const Text('دخول الغرف'),
-        subtitle: const Text('استعراض الغرف والدخول إليها بصفة المدير.'),
-        trailing: const Icon(Icons.chevron_left),
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminGroupsScreen(session: widget.session, allowEnter: true))),
-      )),
-      Card(child: ListTile(
-        leading: const CircleAvatar(child: Icon(Icons.settings_outlined)),
-        title: const Text('إدارة المجموعات'),
-        subtitle: const Text('تعديل بيانات المجموعات أو إيقافها أو حذفها وإدارة أدوار الأعضاء.'),
-        trailing: const Icon(Icons.chevron_left),
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminGroupsScreen(session: widget.session))),
-      )),
       const Padding(padding: EdgeInsets.only(top: 20, bottom: 8), child: Text('النظام والصيانة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
       Card(child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.system_update_alt)),
@@ -739,7 +744,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         trailing: const Icon(Icons.chevron_left),
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminBackupsScreen(session: widget.session))),
       )),
-      const Padding(padding: EdgeInsets.only(top: 20, bottom: 8), child: Text('التواصل والإشراف', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+      const Padding(padding: EdgeInsets.only(top: 20, bottom: 8), child: Text('الإشراف والتواصل', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
       Card(child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.campaign_outlined)),
         title: const Text('الإعلانات العامة'),
