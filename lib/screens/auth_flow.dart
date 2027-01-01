@@ -86,6 +86,15 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _clearSavedCredentials() async {
+    try {
+      await _credentialStorage.delete(key: _savedUsernameKey);
+      await _credentialStorage.delete(key: _savedPasswordKey);
+    } catch (_) {
+      // A failed cleanup must not prevent the user from signing in.
+    }
+  }
+
   Future<void> _persistCredentials(String password) async {
     try {
       if (_rememberCredentials) {
@@ -206,7 +215,11 @@ class _LoginScreenState extends State<LoginScreen> {
         contentPadding: EdgeInsets.zero,
         controlAffinity: ListTileControlAffinity.leading,
         value: _rememberCredentials,
-        onChanged: _busy ? null : (value) => setState(() => _rememberCredentials = value ?? false),
+        onChanged: _busy ? null : (value) {
+          final remember = value ?? false;
+          setState(() => _rememberCredentials = remember);
+          if (!remember) unawaited(_clearSavedCredentials());
+        },
         title: const Text('حفظ اسم المستخدم وكلمة المرور على هذا الجهاز'),
         subtitle: const Text('تُحفظ كلمة المرور في التخزين الآمن للجهاز.'),
       ),
