@@ -93,7 +93,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
           }
         }
       }
-      final results = await Future.wait([
+      final results = await Future.wait<dynamic>([
         _api.conversations(widget.session.token),
         _api.publicGroups(widget.session.token),
       ]);
