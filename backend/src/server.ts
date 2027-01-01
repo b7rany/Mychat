@@ -1252,16 +1252,40 @@ app.post('/api/invites/:code/join', authenticate, asyncRoute(async (req, res) =>
 }));
 
 app.get('/api/groups/public', authenticate, asyncRoute(async (req, res) => {
+  // Ensure the built-in public channels exist as soon as the Groups section loads.
+  const defaultChannels = [
+    { title: 'غرفة التعارف', description: 'تعرّف على أعضاء دردشتي وابدأ محادثات جديدة.' },
+    { title: 'غرفة الأصدقاء', description: 'مساحة للتواصل الودي وتكوين الصداقات.' },
+    { title: 'غرفة النقاش', description: 'ناقش الأفكار والموضوعات باحترام.' },
+    { title: 'غرفة الهوايات', description: 'شارك اهتماماتك وهواياتك مع الآخرين.' },
+    { title: 'غرفة الألعاب', description: 'تحدث عن الألعاب والتحديات.' }
+  ];
+  await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(731904221)`;
+    for (const channel of defaultChannels) {
+      const existing = await tx.conversation.findFirst({
+        where: { type: 'GROUP', title: channel.title, isActive: true },
+        orderBy: { createdAt: 'asc' }, select: { id: true }
+      });
+      if (!existing) {
+        await tx.conversation.create({
+          data: { type: 'GROUP', title: channel.title, description: channel.description,
+            isPublic: true, createdById: req.auth!.userId }
+        });
+      }
+    }
+  });
   const groups = await prisma.conversation.findMany({
-    where: { type: 'GROUP', isPublic: true, isActive: true,
-      members: { none: { userId: req.auth!.userId, leftAt: null } } },
-    orderBy: { createdAt: 'desc' }, take: 100,
+    where: { type: 'GROUP', isPublic: true, isActive: true },
+    orderBy: [{ createdAt: 'asc' }], take: 100,
     select: { id: true, title: true, description: true, createdAt: true,
+      members: { where: { userId: req.auth!.userId }, select: { leftAt: true } },
       _count: { select: { members: { where: { leftAt: null } } } } }
   });
   return res.json({ groups: groups.map(g => ({
     id: g.id, title: g.title, description: g.description,
-    createdAt: g.createdAt, memberCount: g._count.members
+    createdAt: g.createdAt, memberCount: g._count.members,
+    isMember: g.members.some(member => member.leftAt === null)
   })) });
 }));
 
