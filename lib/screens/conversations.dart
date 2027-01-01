@@ -17,10 +17,11 @@ import '../services/realtime_service.dart';
 import '../services/realtime_media_service.dart';
 
 class ConversationsScreen extends StatefulWidget {
-  const ConversationsScreen({super.key, required this.session, required this.onLogout, required this.onSettingsTap});
+  const ConversationsScreen({super.key, required this.session, required this.onLogout, required this.onSettingsTap, required this.onThemeToggle});
   final AuthSession session;
   final VoidCallback onLogout;
   final VoidCallback onSettingsTap;
+  final VoidCallback onThemeToggle;
   @override
   State<ConversationsScreen> createState() => _ConversationsScreenState();
 }
@@ -318,7 +319,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
           label: Text(_unreadMentions > 99 ? '99+' : '$_unreadMentions'),
           child: const Icon(Icons.notifications_outlined),
         )),
-        IconButton(tooltip: 'المظهر واللغة', onPressed: widget.onSettingsTap, icon: const Icon(Icons.palette_outlined)),
+        IconButton(
+          tooltip: Theme.of(context).brightness == Brightness.dark ? 'التبديل إلى الوضع النهاري' : 'التبديل إلى الوضع الليلي',
+          onPressed: widget.onThemeToggle,
+          icon: Icon(Theme.of(context).brightness == Brightness.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+        ),
+        IconButton(tooltip: 'إعدادات المظهر واللغة', onPressed: widget.onSettingsTap, icon: const Icon(Icons.palette_outlined)),
         IconButton(tooltip: 'الدعم الفني', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SupportCenterScreen(session: widget.session))), icon: const Icon(Icons.support_agent)),
         IconButton(tooltip: 'الإعلانات', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AnnouncementsScreen(session: widget.session))), icon: const Icon(Icons.campaign_outlined)),
         IconButton(tooltip: 'حول التطبيق والخصوصية', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutAppScreen())), icon: const Icon(Icons.info_outline)),
