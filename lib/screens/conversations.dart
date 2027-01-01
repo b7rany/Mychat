@@ -97,8 +97,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
         _api.conversations(widget.session.token),
         _api.publicGroups(widget.session.token),
       ]);
-      final items = results[0] as List<dynamic>;
-      final publicGroups = results[1] as List<dynamic>;
+      final items = results[0];
+      final publicGroups = results[1];
       if (mounted) setState(() {
         _items = items;
         _publicGroups = publicGroups;
