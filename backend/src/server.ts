@@ -3374,6 +3374,56 @@ app.get('/api/admin/health', authenticate, asyncRoute(async (req, res) => {
   });
 }));
 
+app.get('/api/admin/messages', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const period = typeof req.query.period === 'string' ? req.query.period : 'all';
+  const now = new Date();
+  const start = period === 'today'
+    ? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+    : period === 'last7Days' ? new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+    : period === 'thisMonth' ? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
+    : undefined;
+  const messages = await prisma.message.findMany({
+    where: start ? { createdAt: { gte: start } } : {},
+    orderBy: { createdAt: 'desc' }, take: 100,
+    select: {
+      id: true, type: true, content: true, createdAt: true, deletedAt: true,
+      sender: { select: { id: true, publicId: true, displayName: true } },
+      conversation: { select: { id: true, title: true, type: true } }
+    }
+  });
+  return res.json({ messages });
+}));
+
+app.get('/api/admin/broadcasts', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const period = typeof req.query.period === 'string' ? req.query.period : 'all';
+  const now = new Date();
+  const start = period === 'today'
+    ? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+    : period === 'last7Days' ? new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+    : period === 'thisMonth' ? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
+    : undefined;
+  const broadcasts = await prisma.liveBroadcast.findMany({
+    where: start ? { startedAt: { gte: start } } : {},
+    orderBy: { startedAt: 'desc' }, take: 100,
+    include: {
+      conversation: { select: { id: true, title: true, type: true } },
+      requests: { where: { status: 'APPROVED' }, select: { id: true } }
+    }
+  });
+  const users = await prisma.user.findMany({
+    where: { id: { in: [...new Set(broadcasts.map(item => item.startedById))] } },
+    select: { id: true, displayName: true, publicId: true }
+  });
+  const byId = new Map(users.map(user => [user.id, user]));
+  return res.json({ broadcasts: broadcasts.map(item => ({
+    id: item.id, isActive: item.isActive, startedAt: item.startedAt, endedAt: item.endedAt,
+    conversation: item.conversation, startedBy: byId.get(item.startedById) ?? null,
+    approvedSpeakers: item.requests.length
+  })) });
+}));
+
 app.get('/api/admin/overview', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   const onlineUserIds = new Set([...io.sockets.sockets.values()].map(client => client.data.userId)
