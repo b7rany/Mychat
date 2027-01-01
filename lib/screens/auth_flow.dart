@@ -720,7 +720,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
           _metricCard('مجموعات جديدة هذا الشهر', _periodValue('thisMonth', 'newGroups'), Icons.calendar_month, period: 'هذا الشهر', description: 'المجموعات التي أُنشئت منذ بداية الشهر.', type: 'groups'),
           _metricCard('بثوث هذا الشهر', _periodValue('thisMonth', 'broadcasts'), Icons.podcasts, period: 'هذا الشهر', description: 'جلسات البث التي بدأت منذ بداية الشهر.', type: 'broadcasts'),
         ]),
-      ] else if (_error != null) Text(_error!) else const Center(child: CircularProgressIndicator()
+      ] else if (_error != null) Text(_error!) else const Center(child: CircularProgressIndicator()),
       const Padding(
         padding: EdgeInsets.only(top: 20, bottom: 8),
         child: Text('إعدادات التطبيق', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
