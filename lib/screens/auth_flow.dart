@@ -626,6 +626,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
           session: widget.session,
           onLogout: widget.onLogout,
           onSettingsTap: widget.onSettingsTap,
+          onThemeToggle: widget.onThemeToggle,
         ))),
       )),
 
