@@ -699,7 +699,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
           _metricCard('البثوث المباشرة النشطة', _data!['activeBroadcasts'], Icons.podcasts, description: 'جلسات البث المباشرة وحالتها ومقدمها.', type: 'broadcasts'),
           _metricCard('المتصلون الآن', _data!['onlineUsers'], Icons.wifi, description: 'عدد الحسابات النشطة المتصلة حالياً.', type: 'users'),
           _metricCard('غير المتصلين', _data!['offlineUsers'], Icons.wifi_off, description: 'الحسابات النشطة غير المتصلة حالياً.', type: 'users'),
-          _metricCard('المكالمات النشطة', _data!['activeCalls'], Icons.call, description: 'غرف المكالمات الصوتية أو المرئية النشطة.'),
+          _metricCard('المكالمات النشطة', _data!['activeCalls'], Icons.call, description: 'غرف المكالمات الحالية والمشاركون فيها.', type: 'calls'),
           _metricCard('إجمالي البثوث', _data!['broadcasts'], Icons.podcasts, description: 'كل جلسات البث المسجلة مع تفاصيلها.', type: 'broadcasts'),
         ]),
         _dashboardStatsSection(title: 'إحصائيات اليوم', subtitle: 'النشاط منذ بداية اليوم', icon: Icons.today, children: [
@@ -1980,23 +1980,42 @@ class _AdminMetricDetailsScreenState extends State<_AdminMetricDetailsScreen> {
   final AuthService _api = AuthService();
   int? _latestValue;
   bool _loading = false;
+  List<dynamic> _records = const [];
+
+  String get _periodKey => switch (widget.period) {
+    'اليوم' => 'today',
+    'آخر 7 أيام' => 'last7Days',
+    'هذا الشهر' => 'thisMonth',
+    _ => 'all',
+  };
 
   Future<void> _refresh() async {
     setState(() => _loading = true);
     try {
-      final overview = await _api.adminOverview(widget.session.token);
+      List<dynamic> records = const [];
+      int? latest;
+      if (widget.title.contains('مكالمات')) {
+        records = await _api.adminCalls(widget.session.token);
+        latest = records.length;
+      } else if (widget.title.contains('رسائل')) {
+        records = await _api.adminMessages(widget.session.token, period: _periodKey);
+        latest = records.length;
+      } else if (widget.title.contains('بث')) {
+        records = await _api.adminBroadcasts(widget.session.token, period: _periodKey);
+        latest = records.length;
+      } else {
+        final overview = await _api.adminOverview(widget.session.token);
+        final keys = <String, String>{
+          'إجمالي الرسائل': 'messages',
+          'البثوث المباشرة النشطة': 'activeBroadcasts',
+          'المكالمات النشطة': 'activeCalls',
+          'إجمالي البثوث': 'broadcasts',
+        };
+        final key = keys[widget.title];
+        latest = key == null ? null : (overview[key] as num?)?.toInt();
+      }
       if (!mounted) return;
-      final keys = <String, String>{
-        'إجمالي الرسائل': 'messages',
-        'البثوث المباشرة النشطة': 'activeBroadcasts',
-        'المكالمات النشطة': 'activeCalls',
-        'إجمالي البثوث': 'broadcasts',
-      };
-      final key = keys[widget.title];
-      setState(() {
-        _latestValue = key == null ? null : (overview[key] as num?)?.toInt();
-        _loading = false;
-      });
+      setState(() { _records = records; _latestValue = latest; _loading = false; });
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
@@ -2004,29 +2023,66 @@ class _AdminMetricDetailsScreenState extends State<_AdminMetricDetailsScreen> {
     }
   }
 
+  String _date(dynamic raw) {
+    if (raw == null) return '';
+    final parsed = DateTime.tryParse(raw.toString());
+    return parsed == null ? raw.toString() : parsed.toLocal().toString().substring(0, 16);
+  }
+
+  Widget _recordTile(Map<String, dynamic> item) {
+    if (item.containsKey('participants')) {
+      final participants = (item['participants'] as List? ?? const [])
+          .whereType<Map>()
+          .map((raw) => raw['displayName']?.toString() ?? 'عضو')
+          .toList();
+      return ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.call)),
+        title: Text(item['mode'] == 'CALL_VIDEO' ? 'مكالمة مرئية' : 'مكالمة صوتية'),
+        subtitle: Text('المشاركون: ${participants.isEmpty ? 'لا يوجد' : participants.join('، ')}'),
+        trailing: Text('${participants.length}'),
+      );
+    }
+    if (item.containsKey('sender')) {
+      final sender = item['sender'] is Map ? Map<String, dynamic>.from(item['sender'] as Map) : <String, dynamic>{};
+      final conversation = item['conversation'] is Map ? Map<String, dynamic>.from(item['conversation'] as Map) : <String, dynamic>{};
+      final content = (item['content']?.toString() ?? '').replaceAll(RegExp(r'\s+'), ' ');
+      return ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.message_outlined)),
+        title: Text(sender['displayName']?.toString() ?? 'عضو غير معروف'),
+        subtitle: Text('${conversation['title'] ?? 'محادثة'} • ${content.length > 90 ? '${content.substring(0, 90)}…' : content}\n${_date(item['createdAt'])}'),
+        isThreeLine: true,
+      );
+    }
+    final conversation = item['conversation'] is Map ? Map<String, dynamic>.from(item['conversation'] as Map) : <String, dynamic>{};
+    final startedBy = item['startedBy'] is Map ? Map<String, dynamic>.from(item['startedBy'] as Map) : <String, dynamic>{};
+    return ListTile(
+      leading: Icon(item['isActive'] == true ? Icons.podcasts : Icons.podcasts_outlined),
+      title: Text(conversation['title']?.toString() ?? 'بث مباشر'),
+      subtitle: Text('بواسطة ${startedBy['displayName'] ?? 'غير معروف'} • ${item['isActive'] == true ? 'نشط' : 'منتهٍ'}\n${_date(item['startedAt'])}'),
+      isThreeLine: true,
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.title), actions: [
-      IconButton(onPressed: _loading ? null : _refresh, tooltip: 'تحديث التفاصيل', icon: const Icon(Icons.refresh)),
+      IconButton(onPressed: _loading ? null : _refresh, tooltip: 'عرض التفاصيل وتحديثها', icon: const Icon(Icons.refresh)),
     ]),
-    body: ListView(padding: const EdgeInsets.all(20), children: [
+    body: ListView(padding: const EdgeInsets.all(16), children: [
       Card(child: ListTile(
         leading: CircleAvatar(radius: 26, child: Icon(widget.icon)),
         title: Text(widget.title),
         subtitle: Text(widget.period),
         trailing: Text('${_latestValue ?? widget.value}', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold)),
       )),
-      Card(child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('تفاصيل الإحصائية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
-          const SizedBox(height: 8),
-          Text(widget.description),
-          const SizedBox(height: 12),
-          Text('القيمة مأخوذة من إحصائيات الخادم. استخدم زر التحديث للحصول على أحدث قيمة.', style: Theme.of(context).textTheme.bodySmall),
-        ]),
-      )),
-      if (_loading) const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator())),
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(widget.description))),
+      if (_loading) const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())),
+      if (!_loading && _records.isEmpty)
+        Card(child: ListTile(leading: const Icon(Icons.info_outline), title: const Text('لا توجد سجلات محمّلة'), subtitle: const Text('اضغط زر التحديث لجلب السجلات الفعلية من الخادم.'))),
+      if (_records.isNotEmpty) ...[
+        Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text('السجلات (${_records.length})', style: Theme.of(context).textTheme.titleMedium)),
+        ..._records.map((raw) => Card(child: _recordTile(Map<String, dynamic>.from(raw as Map)))),
+      ],
     ]),
   );
 }
