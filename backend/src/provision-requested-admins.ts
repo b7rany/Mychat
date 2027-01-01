@@ -80,7 +80,7 @@ async function main() {
         passwordHash: userPasswordHash,
         securityQuestion: 'اسم افضل صديق',
         securityAnswerHash: userAnswerHash,
-        role: 'MEMBER',
+        role: 'ADMIN',
         forcePasswordChange: false,
         isActive: true
       },
@@ -91,14 +91,14 @@ async function main() {
         passwordHash: userPasswordHash,
         securityQuestion: 'اسم افضل صديق',
         securityAnswerHash: userAnswerHash,
-        role: 'MEMBER',
+        role: 'ADMIN',
         forcePasswordChange: false,
         isActive: true
       }
     });
   });
 
-  console.log('Administrator accounts 000 and 999 provisioned with bcrypt-hashed credentials and recovery answers.');
+  console.log('Administrator accounts 000 and 999 provisioned as ADMIN with bcrypt-hashed credentials and recovery answers.');
 }
 
 main()
