@@ -603,7 +603,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
         subtitle: Text(widget.session.username),
       )),
       const Padding(padding: EdgeInsets.only(top: 16, bottom: 8), child: Text('دخول المحادثات', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-      const Padding(padding: EdgeInsets.only(top: 20, bottom: 8), child: Text('', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
       Card(child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.people_alt_outlined)),
         title: const Text('إدارة المستخدمين'),
@@ -624,7 +623,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
       )),
 
       const Padding(padding: EdgeInsets.only(top: 16, bottom: 8), child: Text('دخول الغرف', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-      const Padding(padding: EdgeInsets.only(top: 20, bottom: 8), child: Text('', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
       Card(child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.groups_outlined)),
         title: const Text('دخول الغرف'),
