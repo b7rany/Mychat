@@ -30,6 +30,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
   final _notificationRealtime = AnnouncementRealtimeService();
   int _unreadMentions = 0;
   List<dynamic> _items = [];
+  List<dynamic> _publicGroups = [];
   bool _loading = true;
   String? _error;
   @override
@@ -92,8 +93,18 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
           }
         }
       }
-      final items = await _api.conversations(widget.session.token);
-      if (mounted) setState(() { _items = items; _loading = false; _error = null; });
+      final results = await Future.wait([
+        _api.conversations(widget.session.token),
+        _api.publicGroups(widget.session.token),
+      ]);
+      final items = results[0] as List<dynamic>;
+      final publicGroups = results[1] as List<dynamic>;
+      if (mounted) setState(() {
+        _items = items;
+        _publicGroups = publicGroups;
+        _loading = false;
+        _error = null;
+      });
     } on auth.ApiException catch (e) {
       if (mounted) setState(() { _loading = false; _error = e.message; });
     }
@@ -330,18 +341,73 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
             selected: _showRooms, onTap: () => setState(() => _showRooms = true))),
         ]),
       ),
-      if (_showRooms)
+      if (_showRooms) ...[
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 4),
             child: TextButton.icon(
               onPressed: _browsePublicGroups,
               icon: const Icon(Icons.explore_outlined),
-              label: const Text('استعراض المجموعات العامة'),
+              label: const Text('استعراض كل المجموعات'),
             ),
           ),
         ),
+        if (_publicGroups.where((raw) => (raw as Map)['isMember'] != true).isNotEmpty)
+          SizedBox(
+            height: 126,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              children: _publicGroups.where((raw) => (raw as Map)['isMember'] != true).map((raw) {
+                final group = raw as Map<String, dynamic>;
+                return SizedBox(
+                  width: 236,
+                  child: Card(
+                    margin: const EdgeInsetsDirectional.only(end: 8),
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(children: [
+                            const Icon(Icons.campaign_outlined, size: 18),
+                            const SizedBox(width: 6),
+                            Expanded(child: Text(group['title'] as String? ?? 'قناة عامة',
+                              maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.bold))),
+                          ]),
+                          const Spacer(),
+                          Text(group['description'] as String? ?? 'قناة عامة للأعضاء',
+                            maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall),
+                          const SizedBox(height: 6),
+                          SizedBox(
+                            height: 32,
+                            child: FilledButton.tonal(
+                              onPressed: () async {
+                                try {
+                                  await _api.joinPublicGroup(widget.session.token, group['id'] as String);
+                                  await _load();
+                                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('تم الانضمام إلى القناة.')));
+                                } on auth.ApiException catch (e) {
+                                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(e.message)));
+                                }
+                              },
+                              child: const Text('دخول القناة'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+      ],
       Expanded(child: AnimatedSwitcher(
         duration: MediaQuery.maybeOf(context)?.disableAnimations == true
             ? Duration.zero
