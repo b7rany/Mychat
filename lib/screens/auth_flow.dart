@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../services/auth_service.dart';
 import '../services/realtime_service.dart';
 import 'conversations.dart';
@@ -54,14 +55,53 @@ class _LoginScreenState extends State<LoginScreen> {
   final _form = GlobalKey<FormState>();
   final _username = TextEditingController();
   final _password = TextEditingController();
-  bool _busy = false, _hide = true;
+  bool _busy = false, _hide = true, _rememberCredentials = false;
+  final FlutterSecureStorage _credentialStorage = const FlutterSecureStorage();
+  static const String _savedUsernameKey = 'saved_login_username';
+  static const String _savedPasswordKey = 'saved_login_password';
   String? _error;
 
   @override
   void initState() {
     super.initState();
     _checkServer();
+    _loadSavedCredentials();
     _serverTimer = Timer.periodic(const Duration(seconds: 15), (_) => _checkServer());
+  }
+
+  Future<void> _loadSavedCredentials() async {
+    try {
+      final username = await _credentialStorage.read(key: _savedUsernameKey);
+      final password = await _credentialStorage.read(key: _savedPasswordKey);
+      if (!mounted) return;
+      if (username != null && password != null) {
+        setState(() {
+          _username.text = username;
+          _password.text = password;
+          _rememberCredentials = true;
+        });
+      }
+    } catch (_) {
+      // Credential storage may be unavailable on a device; sign-in remains usable.
+    }
+  }
+
+  Future<void> _persistCredentials(String password) async {
+    try {
+      if (_rememberCredentials) {
+        await _credentialStorage.write(key: _savedUsernameKey, value: _username.text.trim());
+        await _credentialStorage.write(key: _savedPasswordKey, value: password);
+      } else {
+        await _credentialStorage.delete(key: _savedUsernameKey);
+        await _credentialStorage.delete(key: _savedPasswordKey);
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر حفظ بيانات الدخول بأمان على هذا الجهاز.')),
+        );
+      }
+    }
   }
 
   Future<void> _checkServer() async {
@@ -131,13 +171,15 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       var authenticatedSession = session;
       if (session.mustChangePassword) {
-        final ok = await Navigator.push<bool>(context, MaterialPageRoute(
+        final changedPassword = await Navigator.push<String>(context, MaterialPageRoute(
           builder: (_) => ChangePasswordScreen(session: session, initialPassword: _password.text)));
-        if (ok != true || !mounted) return;
+        if (changedPassword == null || !mounted) return;
+        _password.text = changedPassword;
         authenticatedSession = AuthSession(token: session.token, userId: session.userId, username: session.username,
           displayName: session.displayName, role: session.role, publicId: session.publicId, mustChangePassword: false);
       }
       if (!mounted) return;
+      await _persistCredentials(_password.text);
       // LoginScreen was pushed over WelcomeScreen. Remove it before switching
       // the app's root home to the authenticated dashboard.
       Navigator.of(context).popUntil((route) => route.isFirst);
@@ -159,6 +201,15 @@ class _LoginScreenState extends State<LoginScreen> {
         prefixIcon: const Icon(Icons.lock_outline), suffixIcon: IconButton(onPressed: () => setState(() => _hide = !_hide), icon: Icon(_hide ? Icons.visibility : Icons.visibility_off))),
         validator: (v) => v == null || v.isEmpty ? 'أدخل كلمة المرور' : null,
         onFieldSubmitted: (_) => _submit()),
+      const SizedBox(height: 8),
+      CheckboxListTile(
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        value: _rememberCredentials,
+        onChanged: _busy ? null : (value) => setState(() => _rememberCredentials = value ?? false),
+        title: const Text('حفظ اسم المستخدم وكلمة المرور على هذا الجهاز'),
+        subtitle: const Text('تُحفظ كلمة المرور في التخزين الآمن للجهاز.'),
+      ),
       if (_error != null) _ErrorText(_error!),
       const SizedBox(height: 20),
       FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? 'جارٍ الدخول...' : 'دخول')),
@@ -305,7 +356,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     setState(() { _busy = true; _error = null; });
     try {
       await AuthService().changePassword(token: widget.session.token, currentPassword: _current.text, newPassword: _next.text);
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) Navigator.pop(context, _next.text);
     } on ApiException catch (e) { if (mounted) setState(() => _error = e.message); }
     finally { if (mounted) setState(() => _busy = false); }
   }
