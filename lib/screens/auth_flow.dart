@@ -2014,7 +2014,7 @@ class _AdminMetricDetailsScreenState extends State<_AdminMetricDetailsScreen> {
         leading: CircleAvatar(radius: 26, child: Icon(widget.icon)),
         title: Text(widget.title),
         subtitle: Text(widget.period),
-        trailing: Text('\${_latestValue ?? widget.value}', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold)),
+        trailing: Text('${_latestValue ?? widget.value}', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold)),
       )),
       Card(child: Padding(
         padding: const EdgeInsets.all(16),
