@@ -3374,6 +3374,31 @@ app.get('/api/admin/health', authenticate, asyncRoute(async (req, res) => {
   });
 }));
 
+app.get('/api/admin/calls', authenticate, asyncRoute(async (req, res) => {
+  if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
+  const clients = [...io.sockets.sockets.values()].filter(client =>
+    (client.data.rtcMode === 'CALL_AUDIO' || client.data.rtcMode === 'CALL_VIDEO') &&
+    typeof client.data.rtcRoom === 'string' && typeof client.data.userId === 'string');
+  const userIds = [...new Set(clients.map(client => client.data.userId as string))];
+  const users = await prisma.user.findMany({
+    where: { id: { in: userIds } },
+    select: { id: true, displayName: true, publicId: true }
+  });
+  const byId = new Map(users.map(user => [user.id, user]));
+  const rooms = new Map<string, { roomId: string; mode: string; participants: { id: string; displayName: string; publicId: string | null }[] }>();
+  for (const client of clients) {
+    const roomId = client.data.rtcRoom as string;
+    const user = byId.get(client.data.userId as string);
+    if (!user) continue;
+    const room = rooms.get(roomId) ?? { roomId, mode: String(client.data.rtcMode), participants: [] };
+    if (!room.participants.some(item => item.id === user.id)) {
+      room.participants.push({ id: user.id, displayName: user.displayName, publicId: user.publicId });
+    }
+    rooms.set(roomId, room);
+  }
+  return res.json({ calls: [...rooms.values()] });
+}));
+
 app.get('/api/admin/messages', authenticate, asyncRoute(async (req, res) => {
   if (req.auth?.role !== 'ADMIN') return res.status(403).json({ error: 'ADMIN_ONLY' });
   const period = typeof req.query.period === 'string' ? req.query.period : 'all';
