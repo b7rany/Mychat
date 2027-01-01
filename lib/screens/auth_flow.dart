@@ -392,21 +392,23 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
 }
 
 class MemberHomeScreen extends StatelessWidget {
-  const MemberHomeScreen({super.key, required this.session, required this.onLogout, required this.onSettingsTap});
+  const MemberHomeScreen({super.key, required this.session, required this.onLogout, required this.onSettingsTap, required this.onThemeToggle});
   final AuthSession session;
   final VoidCallback onLogout;
   final VoidCallback onSettingsTap;
+  final VoidCallback onThemeToggle;
 
   @override
   Widget build(BuildContext context) =>
-      ConversationsScreen(session: session, onLogout: onLogout, onSettingsTap: onSettingsTap);
+      ConversationsScreen(session: session, onLogout: onLogout, onSettingsTap: onSettingsTap, onThemeToggle: onThemeToggle);
 }
 
 class AdminDashboard extends StatefulWidget {
-  const AdminDashboard({super.key, required this.session, required this.onLogout, required this.onSettingsTap});
+  const AdminDashboard({super.key, required this.session, required this.onLogout, required this.onSettingsTap, required this.onThemeToggle});
   final AuthSession session;
   final VoidCallback onLogout;
   final VoidCallback onSettingsTap;
+  final VoidCallback onThemeToggle;
   @override
   State<AdminDashboard> createState() => _AdminDashboardState();
 }
@@ -591,7 +593,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
     appBar: AppBar(
       title: const Text('لوحة إدارة دردشتى'),
       actions: [
-        IconButton(onPressed: widget.onSettingsTap, tooltip: 'المظهر واللغة', icon: const Icon(Icons.palette_outlined)),
+        IconButton(
+          onPressed: widget.onThemeToggle,
+          tooltip: Theme.of(context).brightness == Brightness.dark ? 'التبديل إلى الوضع النهاري' : 'التبديل إلى الوضع الليلي',
+          icon: Icon(Theme.of(context).brightness == Brightness.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+        ),
+        IconButton(onPressed: widget.onSettingsTap, tooltip: 'إعدادات المظهر واللغة', icon: const Icon(Icons.palette_outlined)),
         IconButton(onPressed: _load, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
         IconButton(onPressed: widget.onLogout, icon: const Icon(Icons.logout)),
       ],
