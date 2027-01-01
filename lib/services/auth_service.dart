@@ -894,6 +894,12 @@ class AuthService {
   Future<Map<String, dynamic>> adminHealth(String token) async =>
       _authorizedGet('/api/admin/health', token);
 
+  Future<List<dynamic>> adminMessages(String token, {String period = 'all'}) async =>
+      (await _authorizedGet('/api/admin/messages?period=${Uri.encodeQueryComponent(period)}', token))['messages'] as List<dynamic>;
+
+  Future<List<dynamic>> adminBroadcasts(String token, {String period = 'all'}) async =>
+      (await _authorizedGet('/api/admin/broadcasts?period=${Uri.encodeQueryComponent(period)}', token))['broadcasts'] as List<dynamic>;
+
   Future<Map<String, dynamic>> adminOverview(String token) async {
     late http.Response response;
     try {
