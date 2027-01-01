@@ -627,6 +627,17 @@ class _AdminDashboardState extends State<AdminDashboard> {
         trailing: const Icon(Icons.chevron_left),
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminUsersScreen(session: widget.session))),
       )),
+      Card(child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.mark_unread_chat_alt_outlined)),
+        title: const Text('صندوق محادثات الأعضاء'),
+        subtitle: const Text('عرض محادثاتك الخاصة مع الأعضاء والعودة إليها للرد على الرسائل.'),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationsScreen(
+          session: widget.session,
+          onLogout: widget.onLogout,
+          onSettingsTap: widget.onSettingsTap,
+        ))),
+      )),
       const Padding(padding: EdgeInsets.only(top: 20, bottom: 8), child: Text('الغرف والمجموعات', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
       Card(child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.groups_outlined)),
