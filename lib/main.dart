@@ -145,6 +145,12 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
     });
   }
 
+  void _toggleTheme() {
+    final systemIsDark = WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark;
+    final currentlyDark = _themeMode == ThemeMode.dark || (_themeMode == ThemeMode.system && systemIsDark);
+    unawaited(_setTheme(currentlyDark ? ThemeMode.light : ThemeMode.dark));
+  }
+
   Future<void> _setTheme(ThemeMode mode) async {
     setState(() => _themeMode = mode);
     final prefs = await SharedPreferences.getInstance();
@@ -224,8 +230,8 @@ class _EsterahtiAppState extends State<EsterahtiApp> {
               onSettingsTap: _showSettings,
             )
           : _session!.isAdmin
-              ? AdminDashboard(session: _session!, onLogout: _logout, onSettingsTap: _showSettings)
-              : MemberHomeScreen(session: _session!, onLogout: _logout, onSettingsTap: _showSettings),
+              ? AdminDashboard(session: _session!, onLogout: _logout, onSettingsTap: _showSettings, onThemeToggle: _toggleTheme)
+              : MemberHomeScreen(session: _session!, onLogout: _logout, onSettingsTap: _showSettings, onThemeToggle: _toggleTheme),
     );
   }
 
