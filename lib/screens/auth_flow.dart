@@ -588,6 +588,39 @@ class _AdminDashboardState extends State<AdminDashboard> {
     }
   }
 
+  int _periodValue(String period, String key) {
+    final periods = _data?['periods'];
+    final values = periods is Map ? periods[period] : null;
+    return values is Map ? (values[key] as num?)?.toInt() ?? 0 : 0;
+  }
+
+  Widget _dashboardStatsSection({required String title, required String subtitle, required IconData icon, required List<Widget> children}) => Card(
+    clipBehavior: Clip.antiAlias,
+    margin: const EdgeInsets.only(bottom: 10),
+    child: ExpansionTile(
+      leading: CircleAvatar(child: Icon(icon)),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+      subtitle: Text(subtitle),
+      initiallyExpanded: true,
+      children: children,
+    ),
+  );
+
+  Widget _metricCard(String label, Object? rawValue, IconData icon, {String period = 'الإجمالي', String description = 'تفاصيل هذا المؤشر وإحصائياته.', String? type}) {
+    final value = (rawValue as num?)?.toInt() ?? 0;
+    return _StatCard(label: label, value: '$value', icon: icon, onTap: () {
+      if (type == 'users') {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminUsersScreen(session: widget.session)));
+      } else if (type == 'groups') {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminGroupsScreen(session: widget.session)));
+      } else {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => _AdminMetricDetailsScreen(
+          session: widget.session, title: label, value: value, period: period, description: description, icon: icon,
+        )));
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -656,7 +689,38 @@ class _AdminDashboardState extends State<AdminDashboard> {
         _healthDiagnostics(),
       ],
       if (_data != null) ...[
-        _StatCard(label: 'إجمالي الحسابات', value: '${_data!['users'] ?? 0}', icon: Icons.people_outline),
+        _dashboardStatsSection(title: 'الإحصائيات العامة', subtitle: 'الحسابات والمجموعات والرسائل', icon: Icons.analytics_outlined, children: [
+          _metricCard('إجمالي الحسابات', _data!['users'], Icons.people_outline, description: 'جميع الحسابات المسجلة في التطبيق.', type: 'users'),
+          _metricCard('الحسابات النشطة', _data!['activeUsers'], Icons.verified_user_outlined, description: 'الحسابات المفعلة حالياً.', type: 'users'),
+          _metricCard('المجموعات النشطة', _data!['groups'], Icons.groups_outlined, description: 'المجموعات النشطة المسجلة.', type: 'groups'),
+          _metricCard('إجمالي الرسائل', _data!['messages'], Icons.chat_bubble_outline, description: 'عدد الرسائل المسجلة في قاعدة البيانات.'),
+        ]),
+        _dashboardStatsSection(title: 'حالة النظام المباشرة', subtitle: 'الاتصال والبث والمكالمات الحالية', icon: Icons.wifi_tethering, children: [
+          _metricCard('البثوث المباشرة النشطة', _data!['activeBroadcasts'], Icons.podcasts, description: 'البثوث التي ما زالت نشطة حالياً.'),
+          _metricCard('المتصلون الآن', _data!['onlineUsers'], Icons.wifi, description: 'عدد الحسابات النشطة المتصلة حالياً.', type: 'users'),
+          _metricCard('غير المتصلين', _data!['offlineUsers'], Icons.wifi_off, description: 'الحسابات النشطة غير المتصلة حالياً.', type: 'users'),
+          _metricCard('المكالمات النشطة', _data!['activeCalls'], Icons.call, description: 'غرف المكالمات الصوتية أو المرئية النشطة.'),
+          _metricCard('إجمالي البثوث', _data!['broadcasts'], Icons.podcasts, description: 'كل جلسات البث المسجلة.'),
+        ]),
+        _dashboardStatsSection(title: 'إحصائيات اليوم', subtitle: 'النشاط منذ بداية اليوم', icon: Icons.today, children: [
+          _metricCard('مجموعات جديدة اليوم', _periodValue('today', 'newGroups'), Icons.group_add, period: 'اليوم', description: 'المجموعات التي أُنشئت اليوم.', type: 'groups'),
+          _metricCard('بثوث اليوم', _periodValue('today', 'broadcasts'), Icons.podcasts, period: 'اليوم', description: 'جلسات البث التي بدأت اليوم.'),
+          _metricCard('حسابات جديدة اليوم', _periodValue('today', 'newUsers'), Icons.person_add_alt_1, period: 'اليوم', description: 'الحسابات التي سُجلت اليوم.', type: 'users'),
+          _metricCard('رسائل اليوم', _periodValue('today', 'messages'), Icons.today, period: 'اليوم', description: 'الرسائل التي أُرسلت اليوم.'),
+        ]),
+        _dashboardStatsSection(title: 'إحصائيات آخر 7 أيام', subtitle: 'ملخص النشاط خلال الأسبوع', icon: Icons.calendar_view_week, children: [
+          _metricCard('حسابات جديدة خلال 7 أيام', _periodValue('last7Days', 'newUsers'), Icons.person_add_alt_1, period: 'آخر 7 أيام', description: 'الحسابات المسجلة خلال آخر سبعة أيام.', type: 'users'),
+          _metricCard('رسائل آخر 7 أيام', _periodValue('last7Days', 'messages'), Icons.forum_outlined, period: 'آخر 7 أيام', description: 'الرسائل المسجلة خلال آخر سبعة أيام.'),
+          _metricCard('مجموعات جديدة خلال 7 أيام', _periodValue('last7Days', 'newGroups'), Icons.groups_2_outlined, period: 'آخر 7 أيام', description: 'المجموعات التي أُنشئت خلال آخر سبعة أيام.', type: 'groups'),
+          _metricCard('بثوث آخر 7 أيام', _periodValue('last7Days', 'broadcasts'), Icons.podcasts, period: 'آخر 7 أيام', description: 'جلسات البث التي بدأت خلال آخر سبعة أيام.'),
+        ]),
+        _dashboardStatsSection(title: 'إحصائيات هذا الشهر', subtitle: 'ملخص النشاط منذ بداية الشهر', icon: Icons.calendar_month, children: [
+          _metricCard('حسابات جديدة هذا الشهر', _periodValue('thisMonth', 'newUsers'), Icons.person_add_alt_1, period: 'هذا الشهر', description: 'الحسابات المسجلة منذ بداية الشهر.', type: 'users'),
+          _metricCard('رسائل هذا الشهر', _periodValue('thisMonth', 'messages'), Icons.mark_chat_read_outlined, period: 'هذا الشهر', description: 'الرسائل المسجلة منذ بداية الشهر.'),
+          _metricCard('مجموعات جديدة هذا الشهر', _periodValue('thisMonth', 'newGroups'), Icons.calendar_month, period: 'هذا الشهر', description: 'المجموعات التي أُنشئت منذ بداية الشهر.', type: 'groups'),
+          _metricCard('بثوث هذا الشهر', _periodValue('thisMonth', 'broadcasts'), Icons.podcasts, period: 'هذا الشهر', description: 'جلسات البث التي بدأت منذ بداية الشهر.'),
+        ]),
+      ] else if (_error != null) Text(_error!) else const Center(child: CircularProgressIndicator()),? 0}', icon: Icons.people_outline),
         _StatCard(label: 'الحسابات النشطة', value: '${_data!['activeUsers'] ?? 0}', icon: Icons.verified_user_outlined),
         _StatCard(label: 'المجموعات النشطة', value: '${_data!['groups'] ?? 0}', icon: Icons.groups_outlined),
         _StatCard(label: 'إجمالي الرسائل', value: '${_data!['messages'] ?? 0}', icon: Icons.chat_bubble_outline),
@@ -1880,13 +1944,89 @@ class _ErrorText extends StatelessWidget {
 }
 
 class _StatCard extends StatelessWidget {
-  const _StatCard({required this.label, required this.value, required this.icon});
+  const _StatCard({required this.label, required this.value, required this.icon, this.onTap});
   final String label, value;
   final IconData icon;
+  final VoidCallback? onTap;
   @override
-  Widget build(BuildContext context) => Card(child: ListTile(
-    leading: CircleAvatar(child: Icon(icon)),
-    title: Text(label),
-    trailing: Text(value, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
-  ));
+  Widget build(BuildContext context) => Card(
+    margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+    clipBehavior: Clip.antiAlias,
+    child: ListTile(
+      leading: CircleAvatar(child: Icon(icon)),
+      title: Text(label),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        Text(value, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(width: 8),
+        const Icon(Icons.chevron_left),
+      ]),
+      onTap: onTap,
+    ),
+  );
+}
+
+class _AdminMetricDetailsScreen extends StatefulWidget {
+  const _AdminMetricDetailsScreen({required this.session, required this.title, required this.value, required this.period, required this.description, required this.icon});
+  final AuthSession session;
+  final String title;
+  final int value;
+  final String period, description;
+  final IconData icon;
+  @override
+  State<_AdminMetricDetailsScreen> createState() => _AdminMetricDetailsScreenState();
+}
+
+class _AdminMetricDetailsScreenState extends State<_AdminMetricDetailsScreen> {
+  final AuthService _api = AuthService();
+  int? _latestValue;
+  bool _loading = false;
+
+  Future<void> _refresh() async {
+    setState(() => _loading = true);
+    try {
+      final overview = await _api.adminOverview(widget.session.token);
+      if (!mounted) return;
+      final keys = <String, String>{
+        'إجمالي الرسائل': 'messages',
+        'البثوث المباشرة النشطة': 'activeBroadcasts',
+        'المكالمات النشطة': 'activeCalls',
+        'إجمالي البثوث': 'broadcasts',
+      };
+      final key = keys[widget.title];
+      setState(() {
+        _latestValue = key == null ? null : (overview[key] as num?)?.toInt();
+        _loading = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.title), actions: [
+      IconButton(onPressed: _loading ? null : _refresh, tooltip: 'تحديث التفاصيل', icon: const Icon(Icons.refresh)),
+    ]),
+    body: ListView(padding: const EdgeInsets.all(20), children: [
+      Card(child: ListTile(
+        leading: CircleAvatar(radius: 26, child: Icon(widget.icon)),
+        title: Text(widget.title),
+        subtitle: Text(widget.period),
+        trailing: Text('\${_latestValue ?? widget.value}', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold)),
+      )),
+      Card(child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('تفاصيل الإحصائية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+          const SizedBox(height: 8),
+          Text(widget.description),
+          const SizedBox(height: 12),
+          Text('القيمة مأخوذة من إحصائيات الخادم. استخدم زر التحديث للحصول على أحدث قيمة.', style: Theme.of(context).textTheme.bodySmall),
+        ]),
+      )),
+      if (_loading) const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator())),
+    ]),
+  );
 }
