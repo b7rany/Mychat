@@ -194,7 +194,7 @@ jobs:
               raise SystemExit(0)
 
           if gradle.suffix == ".kts":
-              imports = "import java.io.FileInputStream\\nimport java.util.Properties\\n"
+              imports = "import java.io.FileInputStream\nimport java.util.Properties\n"
               if "import java.util.Properties" not in source:
                   source = imports + source
               config = '''
@@ -218,10 +218,10 @@ jobs:
 
           '''
               source = source.replace("    buildTypes {", signing + "    buildTypes {", 1)
-              pattern = r'(        release\\s*\\{)'
-              source, count = re.subn(pattern, r'\\1\\n            signingConfig = signingConfigs.getByName("release")', source, count=1)
+              pattern = r'(        release\s*\{)'
+              source, count = re.subn(pattern, r'\1\n            signingConfig = signingConfigs.getByName("release")', source, count=1)
           else:
-              imports = "import java.util.Properties\\n"
+              imports = "import java.util.Properties\n"
               if "import java.util.Properties" not in source:
                   source = imports + source
               config = '''
@@ -245,8 +245,8 @@ jobs:
 
           '''
               source = source.replace("    buildTypes {", signing + "    buildTypes {", 1)
-              pattern = r'(        release\\s*\\{)'
-              source, count = re.subn(pattern, r'\\1\\n            signingConfig signingConfigs.release', source, count=1)
+              pattern = r'(        release\s*\{)'
+              source, count = re.subn(pattern, r'\1\n            signingConfig signingConfigs.release', source, count=1)
 
           if count != 1:
               raise SystemExit("Could not safely attach the release signing configuration to the generated Gradle file.")
