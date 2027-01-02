@@ -151,14 +151,124 @@ jobs:
               ;;
           esac
 
+      - name: Configure Android release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+
+          mkdir -p android/app
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          test -s android/app/upload-keystore.jks
+
+          cat > android/key.properties <<EOF
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=app/upload-keystore.jks
+          EOF
+
+          keytool -list -keystore android/app/upload-keystore.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          gradle = next((p for p in candidates if p.exists()), None)
+          if gradle is None:
+              raise SystemExit("Generated Android app Gradle file was not found.")
+
+          source = gradle.read_text()
+          if "signingConfigs" in source and "getByName(\"release\")" in source:
+              print("Release signing configuration already exists.")
+              raise SystemExit(0)
+
+          if gradle.suffix == ".kts":
+              imports = "import java.io.FileInputStream\\nimport java.util.Properties\\n"
+              if "import java.util.Properties" not in source:
+                  source = imports + source
+              config = '''
+          val keystoreProperties = Properties()
+          val keystorePropertiesFile = rootProject.file("key.properties")
+          if (keystorePropertiesFile.exists()) {
+              keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+          }
+
+          '''
+              source = source.replace("android {", config + "android {", 1)
+              signing = '''
+              signingConfigs {
+                  create("release") {
+                      keyAlias = keystoreProperties["keyAlias"] as String
+                      keyPassword = keystoreProperties["keyPassword"] as String
+                      storeFile = file(keystoreProperties["storeFile"] as String)
+                      storePassword = keystoreProperties["storePassword"] as String
+                  }
+              }
+
+          '''
+              source = source.replace("    buildTypes {", signing + "    buildTypes {", 1)
+              pattern = r'(        release\\s*\\{)'
+              source, count = re.subn(pattern, r'\\1\\n            signingConfig = signingConfigs.getByName("release")', source, count=1)
+          else:
+              imports = "import java.util.Properties\\n"
+              if "import java.util.Properties" not in source:
+                  source = imports + source
+              config = '''
+          def keystoreProperties = new Properties()
+          def keystorePropertiesFile = rootProject.file('key.properties')
+          if (keystorePropertiesFile.exists()) {
+              keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+          }
+
+          '''
+              source = source.replace("android {", config + "android {", 1)
+              signing = '''
+              signingConfigs {
+                  release {
+                      keyAlias keystoreProperties['keyAlias']
+                      keyPassword keystoreProperties['keyPassword']
+                      storeFile file(keystoreProperties['storeFile'])
+                      storePassword keystoreProperties['storePassword']
+                  }
+              }
+
+          '''
+              source = source.replace("    buildTypes {", signing + "    buildTypes {", 1)
+              pattern = r'(        release\\s*\\{)'
+              source, count = re.subn(pattern, r'\\1\\n            signingConfig signingConfigs.release', source, count=1)
+
+          if count != 1:
+              raise SystemExit("Could not safely attach the release signing configuration to the generated Gradle file.")
+          gradle.write_text(source)
+          print(f"Configured release signing in {gradle}.")
+          PY
+
       - name: Build debug APK
         env:
           API_BASE_URL: https://mychat-8aig.onrender.com
         run: flutter build apk --debug --verbose --dart-define=API_BASE_URL="$API_BASE_URL"
 
-      - name: Upload APK
+      - name: Build signed release APK
+        env:
+          API_BASE_URL: https://mychat-8aig.onrender.com
+        run: flutter build apk --release --verbose --dart-define=API_BASE_URL="$API_BASE_URL"
+
+      - name: Upload APKs
         uses: actions/upload-artifact@v7
         with:
-          name: dardashti-debug-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          name: dardashti-apks
+          path: |
+            build/app/outputs/flutter-apk/app-debug.apk
+            build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
