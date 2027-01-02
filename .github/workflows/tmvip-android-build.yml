@@ -1,0 +1,117 @@
+name: TM-VIP Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/tmvip-android-build.yml'
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build Flutter Android project
+        if: hashFiles('pubspec.yaml') != ''
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate missing Flutter Android platform
+        if: hashFiles('pubspec.yaml') != '' && hashFiles('android/app/build.gradle', 'android/app/build.gradle.kts') == ''
+        run: flutter create --platforms=android .
+
+      - name: Set Flutter Android compile SDK to 36
+        if: hashFiles('pubspec.yaml') != ''
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, sys
+          candidates = [Path('android/app/build.gradle'), Path('android/app/build.gradle.kts')]
+          for path in candidates:
+              if not path.exists():
+                  continue
+              source = path.read_text()
+              updated, count = re.subn(
+                  r'(?m)^(\s*)(?:compileSdkVersion|compileSdk)\s*(?:=\s*)?flutter\.compileSdkVersion\b',
+                  r'\g<1>compileSdk = 36' if path.suffix == '.kts' else r'\g<1>compileSdkVersion 36',
+                  source,
+              )
+              if count:
+                  path.write_text(updated)
+                  print(f'Updated {path} to compileSdk 36')
+                  sys.exit(0)
+              if re.search(r'(?m)^\s*compileSdk(?:Version)?\s*(?:=\s*)?36\b', source):
+                  print(f'{path} already uses compileSdk 36')
+                  sys.exit(0)
+          print('Could not safely locate Flutter compileSdk setting in android/app Gradle file.', file=sys.stderr)
+          sys.exit(1)
+          PY
+          yes | sdkmanager "platforms;android-36"
+      - name: Compile Flutter APK
+        if: hashFiles('pubspec.yaml') != ''
+        run: |
+          flutter pub get
+          flutter build apk --debug
+
+      - name: Compile native Android APK
+        if: hashFiles('pubspec.yaml') == '' && (hashFiles('android/gradlew') != '' || hashFiles('gradlew') != '')
+        shell: bash
+        run: |
+          if [ -f android/gradlew ]; then cd android; fi
+          chmod +x ./gradlew
+          ./gradlew assembleDebug
+
+      - name: Reject unsupported repository
+        if: hashFiles('pubspec.yaml') == '' && hashFiles('android/gradlew') == '' && hashFiles('gradlew') == ''
+        run: |
+          echo "::error::لم يتم العثور على مشروع Flutter أو Android Gradle قابل لبناء APK."
+          exit 1
+
+      - name: Locate and stage APK
+        shell: bash
+        run: |
+          APK="$(find . -type f \( -path '*/build/outputs/apk/*/*.apk' -o -path '*/build/app/outputs/flutter-apk/*.apk' \) -print -quit)"
+          if [ -z "$APK" ]; then
+            echo "::error::انتهى البناء دون إنشاء ملف APK."
+            exit 1
+          fi
+          mkdir -p dist
+          cp "$APK" dist/tmvip-app.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tmvip-apk
+          path: dist/tmvip-app.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-release:
+    needs: build-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tmvip-apk
+          path: dist
+      - name: Publish public APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${GITHUB_RUN_ID}"
+          gh release create "$TAG" dist/tmvip-app.apk --title "Android APK #${GITHUB_RUN_NUMBER}" --notes "Built automatically by TM-VIP from ${GITHUB_REPOSITORY}."
