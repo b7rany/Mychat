@@ -1,4 +1,4 @@
-name: TM-VIP Android APK
+name: Dardashti Android APK
 
 on:
   workflow_dispatch:
@@ -100,12 +100,12 @@ jobs:
             exit 1
           fi
           mkdir -p dist
-          cp "$APK" dist/tmvip-app.apk
+          cp "$APK" dist/dardashti-app.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tmvip-apk
+          name: dardashti-apk
           path: dist/tmvip-app.apk
           if-no-files-found: error
           retention-days: 30
@@ -118,11 +118,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: tmvip-apk
+          name: dardashti-apk
           path: dist
       - name: Publish public APK release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="build-${GITHUB_RUN_ID}"
-          gh release create "$TAG" dist/tmvip-app.apk --title "Android APK #${GITHUB_RUN_NUMBER}" --notes "Built automatically by TM-VIP from ${GITHUB_REPOSITORY}."
+          TAG="dardashti-build-${GITHUB_RUN_ID}"
+          gh release create "$TAG" dist/tmvip-app.apk --title "Dardashti Android APK #${GITHUB_RUN_NUMBER}" --notes "Built automatically by TM-VIP from ${GITHUB_REPOSITORY} (Dardashti)."
