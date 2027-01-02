@@ -11,7 +11,7 @@ function required(name: string): string {
 }
 
 function validatePassword(name: string, value: string): void {
-  if (!/^\\d{4,10}$/.test(value)) {
+  if (!/^\d{4,10}$/.test(value)) {
     throw new Error(`${name} must contain 4 to 10 digits.`);
   }
 }
