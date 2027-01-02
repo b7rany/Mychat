@@ -65,7 +65,11 @@ jobs:
             echo "::error::Android SDK command-line tools (sdkmanager) were not found under $SDK_ROOT/cmdline-tools."
             exit 1
           fi
+          set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36"
+          SDKMANAGER_STATUS=${PIPESTATUS[1]}
+          set -o pipefail
+          exit "$SDKMANAGER_STATUS"
 
       - name: Compile Flutter APK
         if: hashFiles('pubspec.yaml') != ''
