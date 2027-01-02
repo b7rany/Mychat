@@ -106,7 +106,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dardashti-apk
-          path: dist/tmvip-app.apk
+          path: dist/dardashti-app.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -125,4 +125,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="dardashti-build-${GITHUB_RUN_ID}"
-          gh release create "$TAG" dist/tmvip-app.apk --title "Dardashti Android APK #${GITHUB_RUN_NUMBER}" --notes "Built automatically by TM-VIP from ${GITHUB_REPOSITORY} (Dardashti)."
+          gh release create "$TAG" dist/dardashti-app.apk --title "Dardashti Android APK #${GITHUB_RUN_NUMBER}" --notes "Built automatically by GitHub Actions from ${GITHUB_REPOSITORY} (Dardashti)."
